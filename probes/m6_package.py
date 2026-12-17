@@ -17,6 +17,7 @@ from mcp import Client, StdioServerParameters
 
 _REQUIRED = {
     "refbound/cli.py",
+    "refbound/audit.py",
     "refbound/mcp_server.py",
     "refbound/migrations/001.sql",
     "refbound/migrations/002.sql",
@@ -210,6 +211,11 @@ def exercise(work: Path, dist: Path | None) -> None:
     assert len(compared["changes"]) == 1
     assert compared["changes"][0]["label"] == "PARAMETER_REMOVED"
     assert compared["changes"][0]["impact"] == "BREAKING"
+    audit = json.loads(
+        _refbound(*cfg, "audit", "release-sample", "1", "2", "release_sample.install")
+    )
+    assert audit["summary"]["breaking_changes"] == 1
+    assert audit["results"][0]["comparison"] == compared
     for citation in (original, compared["from"]["evidence"][0]):
         exported = work / "citation.json"
         exported.write_text(json.dumps(citation))

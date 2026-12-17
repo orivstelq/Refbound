@@ -13,6 +13,7 @@ from pathlib import Path
 
 from refbound.api_store import ApiLimits, build_api
 from refbound.application import Reference, citation_input, compare_index, query_index, verify_index
+from refbound.audit import MAX_SYMBOLS, audit_index
 from refbound.database import connection, initialize, schema_version
 from refbound.embeddings import REPRESENTATION, ModelSettings, embedding_runtime
 from refbound.inputs import InputError, Limits, RefboundError
@@ -194,6 +195,13 @@ def _parser() -> argparse.ArgumentParser:
         "--migration-docs",
         action="store_true",
         help="also find version-scoped migration and release references",
+    )
+    audit = commands.add_parser("audit", help="review public symbols across two exact versions")
+    audit.add_argument("package")
+    audit.add_argument("from_version")
+    audit.add_argument("to_version")
+    audit.add_argument(
+        "symbols", nargs="+", metavar="SYMBOL", help=f"1 to {MAX_SYMBOLS} distinct public names"
     )
     verify = commands.add_parser("verify-citation", help="verify one exported citation")
     verify.add_argument("package")
@@ -384,6 +392,12 @@ def main(argv: list[str] | None = None) -> int:
                     settings=settings.api,
                 )
             )
+        elif args.command == "audit":
+            result = audit_index(
+                db_path, args.package, args.from_version, args.to_version, tuple(args.symbols)
+            )
+            if result["summary"]["invalid_symbols"]:
+                exit_code = 1
         elif args.command == "compare":
             report, result = compare_index(
                 db_path, args.package, args.from_version, args.to_version, args.symbol

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Audit a bounded list of public Python symbols across two exact versions. The CLI reports observed breaks, review reasons and replayable citations in a single read-only operation.
+
 ## 0.1.0 experimental prerelease
 
 - Index immutable Markdown snapshots and resolve evidence to an exact Python package version.

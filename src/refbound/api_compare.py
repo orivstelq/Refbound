@@ -67,7 +67,9 @@ def _in_scope(name: str, prefix: str) -> bool:
     return name == prefix or name.startswith(prefix + ".")
 
 
-def _endpoint(db: sqlite3.Connection, package: str, pin: str, name: str) -> Endpoint:
+def _endpoint(
+    db: sqlite3.Connection, package: str, pin: str, name: str, checked: set[tuple[int, str]]
+) -> Endpoint:
     resolved = resolve_version(package, pin, None)
     if resolved.target is None:
         diagnostics = (resolved.diagnostic,) if resolved.diagnostic else ()
@@ -110,7 +112,12 @@ def _endpoint(db: sqlite3.Connection, package: str, pin: str, name: str) -> Endp
                     Diagnostic("ANALYZER_INCOMPATIBLE", "API snapshot uses a different analyzer"),
                 ),
             )
-        check_inventory(db, binding, info)
+        # The transaction fixes the underlying source bytes. Only share successful
+        # inventory checks, never a logical version scope or a symbol citation.
+        key = (binding.snapshot_id, binding.package)
+        if key not in checked:
+            check_inventory(db, binding, info)
+            checked.add(key)
         if not _in_scope(name, info.import_package):
             return Endpoint(
                 pin,
@@ -449,9 +456,20 @@ def structural_changes(name: str, before: Endpoint, after: Endpoint) -> tuple[Ch
 
 
 def compare(database: Path, package: str, old: str, new: str, symbol: str) -> Comparison:
-    name = import_name(symbol)
+    return compare_many(database, package, old, new, (symbol,))[0]
+
+
+def compare_many(
+    database: Path, package: str, old: str, new: str, symbols: tuple[str, ...]
+) -> list[Comparison]:
+    """Read all endpoints from one committed SQLite snapshot."""
+    names = [import_name(symbol) for symbol in symbols]
+    checked: set[tuple[int, str]] = set()
+    reports = []
     with connection(database) as db, transaction(db):
         version = schema_version(db)
-        before, after = (_endpoint(db, package, pin, name) for pin in (old, new))
-        changes = structural_changes(name, before, after)
-        return Comparison(1, version, package, name, before, after, changes)
+        for name in names:
+            before, after = (_endpoint(db, package, pin, name, checked) for pin in (old, new))
+            changes = structural_changes(name, before, after)
+            reports.append(Comparison(1, version, package, name, before, after, changes))
+    return reports

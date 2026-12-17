@@ -20,19 +20,36 @@ uv sync --locked --python 3.12.16
 uv run --locked --offline refbound --version
 ```
 
-## Quickstart
+## Audit a dependency upgrade
 
-This synthetic workflow creates two local Git snapshots and a temporary index. It requires no model assets or third-party corpus.
+List the public symbols your project uses. After the locked sync, try this offline example from the repository root. It builds two synthetic Git snapshots in a temporary directory, prints the findings and verifies the old declaration. No external corpus, model or API key is needed.
 
 ```sh
 work=$(mktemp -d)
-uv run --locked --offline python probes/m5_mcp.py "$work" --rounds 1
-uv run --locked --offline refbound --db "$work/example.sqlite" doctor
-uv run --locked --offline refbound --db "$work/example.sqlite" \
-  query prism 'prism lamp glow' --version 2 --mode bm25
+uv run --locked --offline python probes/m4_api.py "$work" > "$work/fixture.json"
+uv run --locked --offline refbound --db "$work/synthetic.sqlite" \
+  audit fixture-api-dist 1 2 fixture_api.removed_named fixture_api.stable \
+  fixture_api.dynamic.guarded fixture_api.disappears > "$work/audit.json"
+uv run --locked --offline python - "$work" <<'PY'
+import json, sys
+from pathlib import Path
+
+work = Path(sys.argv[1])
+report = json.loads((work / "audit.json").read_text())
+for row in report["results"]:
+    print(row["status"], row["comparison"]["symbol"], row["review_reasons"])
+citation = report["results"][0]["comparison"]["from"]["evidence"][0]
+(work / "before.json").write_text(json.dumps(citation))
+PY
+uv run --locked --offline refbound --db "$work/synthetic.sqlite" \
+  verify-citation fixture-api-dist --version 1 "$work/before.json"
 ```
 
-For your own corpus, ingest a specific local repo and ref with `ingest --repo … --repository namespace/name --ref … --package … --version …`. The CLI also provides `init`, `list`, `inspect`, `provision-model`, `build-vectors`, `build-api`, `query`, `compare`, `verify-citation`, `doctor`, and `mcp`. See [local ingestion and model preparation](docs/m5-verification.md#offline-workflow).
+Version 2 removes the `old` keyword from `removed_named` and drops `disappears`. The declaration of `stable` is unchanged. The conditional `guarded` export remains unknown. The verified quote authenticates the old bytes and version. Inspect `$work/audit.json` for both endpoints, including the absence basis for the removal.
+
+Exit 0 means the audit completed, even when it found breaks. Check `summary.breaking_changes` and `summary.needs_review` separately. [Audit statuses, limits and the HTTPX walkthrough](docs/upgrade-audit.md)
+
+For your own corpus, ingest a specific local repo and ref with `ingest --repo … --repository namespace/name --ref … --package … --version …`. The CLI also provides `init`, `list`, `inspect`, `provision-model`, `build-vectors`, `build-api`, `query`, `compare`, `audit`, `verify-citation`, `doctor`, and `mcp`. See [local ingestion and model preparation](docs/m5-verification.md#offline-workflow).
 
 ## Exact-version evidence query
 
@@ -52,11 +69,11 @@ uv run --locked --offline refbound --db "$httpx_index" \
 
 ## HTTPX compatibility example
 
-With both API snapshots built from the approved commits, compare `httpx.Client`. Its `app` and `proxies` keywords were removed in the target signature. The same removals are present in `httpx.AsyncClient`. Each side cites its own source. Structural comparison works without inference models.
+With both API snapshots built from the approved commits, audit four symbols in one call. The target signature of `httpx.Client` drops the `app` and `proxies` keywords. The same removals are present in `httpx.AsyncClient`. Each side cites its own source. Structural comparison works without inference models.
 
 ```sh
 uv run --locked --offline refbound --db "$httpx_index" \
-  compare httpx 0.27.2 0.28.1 httpx.Client
+  audit httpx 0.27.2 0.28.1 httpx.Client httpx.AsyncClient httpx.Timeout httpx.main
 ```
 
 ## MCP integration
