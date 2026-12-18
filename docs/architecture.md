@@ -7,7 +7,8 @@ Refbound stores local evidence for immutable versions of Python distributions. I
 3. **Query.** Resolve the exact version. Limit lexical, symbol and dense candidates to its snapshot. Fuse ranks deterministically, rerank a bounded set locally, then apply the configured development-calibrated evidence policy. Validate each span against the original bytes before returning it.
 4. **Compare APIs.** Build a separate static Python inventory from verified Git blobs with locked Griffe. Disable code imports and dynamic inspection. Compare two exact endpoints and distinguish unresolved or incomplete inventories from established additions and removals.
 5. **Verify.** Read immutable scope and source bytes through typed Markdown and API references. Cross-version references fail even when the text or commit is identical.
-6. **Serve.** The CLI and four MCP tools use shared local operations. The MCP process opens the operator's database read-only, with one admission slot for inference and one for other reads. Model sessions initialize lazily. Native work may outlive a deadline until its current batch returns.
+6. **Serve.** The CLI and five MCP tools use shared local operations. The MCP process opens the operator's database read-only, with one admission slot for inference and one for other reads. Model sessions initialize lazily. Native work may outlive a deadline until its current batch returns.
+7. **Answer.** The CLI replays accepted Markdown citations, sends only supported facets and labeled quotes to a local ONNX worker, then checks the returned claims and resolves the source IDs. [Answer contract](ask.md)
 
 The database supports schemas 1 and 2. Queries keep Markdown and API storage logically separate. The MCP wire protocol, application payload schemas, SQLite schema and package version are independently versioned. [Specification](../SPEC.md), [Security requirements](../SECURITY.md)
 
@@ -21,6 +22,9 @@ flowchart LR
   Caller[Caller AST] --> Gate
   Gate --> Report[Cited CLI or MCP finding]
   Retrieval --> Evidence[Verified source spans]
+  Evidence --> Policy[Accepted passages]
+  Policy --> Generator[Local generation]
+  Generator --> Answer[Claims with verified citations]
 ```
 
 The caller check shares one read transaction across exact version bindings, API inventories and individual declaration lookups. It deduplicates verified declarations by dotted symbol and uses argument counts and names as inputs. The separate opt-in snapshot lexical search reads exact-snapshot rows and builds a bounded scratch FTS table. The database schema remains at version 2 and older Markdown-only indexes can still be opened.

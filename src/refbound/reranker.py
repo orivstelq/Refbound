@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from refbound.embeddings import configure_offline_runtime
 from refbound.inputs import InputError, RefboundError
-from refbound.model_artifacts import RERANKER, verify_model
+from refbound.model_artifacts import MINILM, RERANKER, Model, verify_model
 
 if TYPE_CHECKING:
     from fastembed.rerank.cross_encoder import TextCrossEncoder
@@ -28,20 +28,25 @@ MAX_PASSAGE_BYTES = 65536 + 6 * (128 * 4 + 1) + 32
 _CONTEXT = 512
 _PROVIDER = "CPUExecutionProvider"
 
+
 # Include scoring input format, tokenization, runtime versions and exact artifact bytes.
-RERANKER_FINGERPRINT = sha256(
-    json.dumps(
-        {
-            "artifact": asdict(RERANKER),
-            "feature": "question/verbatim-quote; LF heading prefix first 128 chars per heading",
-            "tokens": "BERT pair with special tokens; 512; longest-first right truncation",
-            "output": "scalar logits",
-            "runtime": "fastembed=0.9.1; onnxruntime=1.32.0; tokenizers=0.23.3; CPU",
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode()
-).hexdigest()
+def reranker_fingerprint(model: Model) -> str:
+    return sha256(
+        json.dumps(
+            {
+                "artifact": asdict(model),
+                "feature": "question/verbatim-quote; LF heading prefix first 128 chars per heading",
+                "tokens": "BERT pair with special tokens; 512; longest-first right truncation",
+                "output": "scalar logits",
+                "runtime": "fastembed=0.9.1; onnxruntime=1.32.0; tokenizers=0.23.3; CPU",
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+
+
+RERANKER_FINGERPRINT = reranker_fingerprint(RERANKER)
 
 
 @dataclass(frozen=True)
@@ -50,8 +55,19 @@ class RerankSettings:
     batch_size: int = 4
     threads: int = 1
     time_budget_seconds: int = 15
+    profile: str = "m3-v1"
+
+    @property
+    def manifest(self) -> Model:
+        return MINILM if self.profile == "minilm-v1" else RERANKER
+
+    @property
+    def directory(self) -> str:
+        return "reranker" if self.profile == "m3-v1" else self.profile
 
     def __post_init__(self) -> None:
+        if self.profile not in ("m3-v1", "minilm-v1"):
+            raise InputError("reranker.profile must be m3-v1 or minilm-v1")
         for name, upper in (
             ("candidate_limit", MAX_RERANK),
             ("batch_size", 8),
@@ -75,7 +91,7 @@ Score = Callable[[str, Sequence[str]], list[Relevance]]
 
 class Reranker:
     def __init__(self, root: Path, settings: RerankSettings) -> None:
-        self.directory = root.resolve() / "reranker"
+        self.directory = root.resolve() / settings.directory
         self.settings = settings
         self._model: TextCrossEncoder | None = None
         self._tokenizer: Tokenizer | None = None
@@ -89,10 +105,12 @@ class Reranker:
             self._cache = None
 
     def _load(self) -> tuple[TextCrossEncoder, Tokenizer]:
-        verify_model(RERANKER, self.directory)
+        manifest = self.settings.manifest
+        verify_model(manifest, self.directory)
         configure_offline_runtime()
 
         import onnxruntime
+        from fastembed.common.model_description import ModelSource
         from fastembed.common.preprocessor_utils import load_tokenizer
         from fastembed.rerank.cross_encoder import TextCrossEncoder
 
@@ -109,8 +127,14 @@ class Reranker:
             ):
                 raise RefboundError("reranker tokenizer has an incompatible pair truncation policy")
             tokenizer.no_padding()
+            if manifest == MINILM and not any(
+                item["model"] == manifest.name for item in TextCrossEncoder.list_supported_models()
+            ):
+                TextCrossEncoder.add_custom_model(
+                    manifest.name, ModelSource(hf=manifest.repository), license="apache-2.0"
+                )
             model = TextCrossEncoder(
-                RERANKER.name,
+                manifest.name,
                 cache_dir=self._cache.name,
                 threads=self.settings.threads,
                 providers=[_PROVIDER],

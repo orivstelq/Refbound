@@ -17,7 +17,10 @@ from mcp import Client, StdioServerParameters
 
 _REQUIRED = {
     "refbound/cli.py",
+    "refbound/answer.py",
+    "refbound/generator.py",
     "refbound/audit.py",
+    "refbound/policies/minilm-v1.json",
     "refbound/mcp_server.py",
     "refbound/call_gate.py",
     "refbound/caller.py",
@@ -231,6 +234,10 @@ def exercise(work: Path, dist: Path | None) -> None:
     )
     assert audit["summary"]["breaking_changes"] == 1
     assert audit["results"][0]["comparison"] == compared
+    missing = json.loads(
+        _refbound(*cfg, "ask", "release-sample", "widget", "--version", "3", "--json")
+    )
+    assert missing["verdict"] == "VERSION_UNAVAILABLE" and not missing["claims"]
     for citation in (original, compared["from"]["evidence"][0]):
         exported = work / "citation.json"
         exported.write_text(json.dumps(citation))
@@ -242,7 +249,7 @@ def exercise(work: Path, dist: Path | None) -> None:
     before = sha256(index.read_bytes()).digest()
     asyncio.run(_mcp(index, original, commits[0]))
     assert sha256(index.read_bytes()).digest() == before
-    print("Installed Refbound 0.1.0 passed schema 1/2, citation, comparison and stdio checks")
+    print(f"Installed Refbound {_VERSION} passed index, citation, audit, ask and stdio checks")
 
 
 def main() -> None:

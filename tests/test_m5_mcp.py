@@ -315,7 +315,7 @@ def test_model_and_policy_fail_closed(prepared: Path, tmp_path: Path, condition:
 
 
 def test_doctor_and_database_read_only(prepared: Path, tmp_path: Path) -> None:
-    report = _cli(prepared, "doctor")
+    report = _cli(prepared, "--model-root", str(tmp_path / "models"), "doctor")
     assert report["database"]["query_only"] and report["database"]["schema_version"] == 2
     assert report["fts5"]["status"] == "ready" and report["sqlite_vec"]["status"] == "ready"
     assert report["inventory"] == {

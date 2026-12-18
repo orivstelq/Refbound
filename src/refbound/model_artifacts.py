@@ -84,6 +84,60 @@ RERANKER = Model(
     ),
 )
 
+MINILM = Model(
+    "cross-encoder/ms-marco-MiniLM-L6-v2",
+    "cross-encoder/ms-marco-MiniLM-L6-v2",
+    "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+    (
+        Artifact(
+            "onnx/model.onnx",
+            91011230,
+            "5d3e70fd0c9ff14b9b5169a51e957b7a9c74897afd0a35ce4bd318150c1d4d4a",
+        ),
+        Artifact(
+            "config.json",
+            794,
+            "380e02c93f431831be65d99a4e7e5f67c133985bf2e77d9d4eba46847190bacc",
+        ),
+        Artifact(
+            "special_tokens_map.json",
+            132,
+            "3c3507f36dff57bce437223db3b3081d1e2b52ec3e56ee55438193ecb2c94dd6",
+        ),
+        TOKENIZER,
+        Artifact(
+            "tokenizer_config.json",
+            1330,
+            "a5c2e5a7b1a29a0702cd28c08a399b5ecc110c263009d17f7e3b415f25905fd8",
+        ),
+    ),
+)
+
+GENERATOR = Model(
+    "smollm2-1.7b-q4",
+    "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    "31b70e2e869a7173562077fd711b654946d38674",
+    (
+        Artifact(
+            "onnx/model_q4.onnx",
+            1411969607,
+            "467b7b8f62d99f184d3628d24b8d65c151e331695f6e9ea997616c4e279e9a51",
+        ),
+        Artifact(
+            "tokenizer.json",
+            2104556,
+            "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+        ),
+    ),
+)
+
+MODELS = {
+    "embedding": EMBEDDING,
+    "reranker": RERANKER,
+    "minilm-v1": MINILM,
+    "generator": GENERATOR,
+}
+
 _LOCAL_RERANKER = (
     "provision-model reranker is disabled. Supply the exact pinned artifacts you are "
     "entitled to use under the configured model root's reranker directory"
@@ -131,7 +185,7 @@ def verify_model(model: Model, directory: Path) -> None:
         hint = (
             _LOCAL_RERANKER
             if model.repository == RERANKER.repository
-            else "Run provision-model embedding in a clean model directory"
+            else f"Run provision-model {directory.name} in a clean model directory"
         )
         raise RefboundError(f"{error}. {hint}") from error
 
@@ -154,7 +208,9 @@ def provision(model: Model, directory: Path) -> None:
                 f"{artifact.path}?download=true"
             )
             temporary = Path(staging) / "artifact"
-            deadline = monotonic() + 180
+            # Allow slower connections to provision the 1.4 GB decoder explicitly.
+            seconds = 1800 if model == GENERATOR else 180
+            deadline = monotonic() + seconds
             try:
                 with urlopen(url, timeout=20) as response, temporary.open("wb") as output:
                     if not response.geturl().startswith("https://"):
@@ -162,7 +218,9 @@ def provision(model: Model, directory: Path) -> None:
                     remaining = artifact.size + 1
                     while remaining and (data := response.read1(min(remaining, 1024 * 1024))):
                         if monotonic() >= deadline:
-                            raise RefboundError("model artifact transfer exceeded 180 seconds")
+                            raise RefboundError(
+                                f"model artifact transfer exceeded {seconds} seconds"
+                            )
                         output.write(data)
                         remaining -= len(data)
                 verify_file(temporary, artifact)

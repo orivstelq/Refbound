@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, replace
 from importlib.metadata import version
 from pathlib import Path
 
+from refbound.answer import ask_index, render
 from refbound.api_store import ApiLimits, build_api
 from refbound.application import (
     Reference,
@@ -26,9 +27,10 @@ from refbound.call_gate import check_calls
 from refbound.caller import MAX_CALLER_BYTES
 from refbound.database import connection, initialize, schema_version
 from refbound.embeddings import REPRESENTATION, ModelSettings, embedding_runtime
+from refbound.generator import GeneratorSettings
 from refbound.inputs import InputError, Limits, RefboundError
 from refbound.materialize import materialize
-from refbound.model_artifacts import EMBEDDING, RERANKER, provision
+from refbound.model_artifacts import MODELS, provision
 from refbound.policy import DEFAULT_POLICY
 from refbound.ranking import RetrievalSettings, symbol_score
 from refbound.reranker import RerankSettings, reranking_runtime
@@ -48,6 +50,7 @@ class Settings:
     policy: Path
     api: ApiLimits
     api_root: str | None
+    generator: GeneratorSettings | None
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -59,6 +62,7 @@ def _settings(args: argparse.Namespace) -> Settings:
     policy = DEFAULT_POLICY
     api = ApiLimits()
     api_root = None
+    generator = None
     if args.config is not None:
         try:
             with args.config.open("rb") as file:
@@ -68,9 +72,19 @@ def _settings(args: argparse.Namespace) -> Settings:
             data = tomllib.loads(raw.decode("utf-8"))
         except (OSError, ValueError) as error:
             raise InputError(f"cannot read configuration: {error}") from error
-        if data.keys() - {"index", "limits", "model", "retrieval", "reranker", "evidence", "api"}:
+        if data.keys() - {
+            "index",
+            "limits",
+            "model",
+            "retrieval",
+            "reranker",
+            "evidence",
+            "api",
+            "generator",
+        }:
             raise InputError(
-                "use [index], [limits], [model], [retrieval], [reranker], [evidence], or [api]"
+                "use [index], [limits], [model], [retrieval], [reranker], "
+                "[evidence], [generator], or [api]"
             )
         index = data.get("index", {})
         if not isinstance(index, dict) or index.keys() - {"path"}:
@@ -117,10 +131,16 @@ def _settings(args: argparse.Namespace) -> Settings:
                 raise InputError("model.root must be a nonempty path string")
             model_options["root"] = args.config.parent / Path(root)
         try:
+            if "generator" in data:
+                if not isinstance(data["generator"], dict):
+                    raise InputError("[generator] must be a TOML table")
+                generator = GeneratorSettings(**data["generator"])
             limits = Limits(**overrides)
             model = ModelSettings(**model_options)
             retrieval = RetrievalSettings(**retrieval_options)
             reranker = RerankSettings(**rerank_options)
+            if "policy" not in evidence:
+                policy = DEFAULT_POLICY.with_name(f"{reranker.profile}.json")
             api = ApiLimits(**api_options)
         except TypeError as error:
             raise InputError(f"invalid configuration setting: {error}") from error
@@ -135,6 +155,7 @@ def _settings(args: argparse.Namespace) -> Settings:
         policy,
         api,
         api_root,
+        generator,
     )
 
 
@@ -163,15 +184,18 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("inspect", help="verify integrity and show snapshot statistics")
     commands.add_parser("doctor", help="report offline index, model, policy and MCP readiness")
     commands.add_parser("mcp", help="serve read-only evidence and API tools over stdio")
-    models = commands.add_parser(
-        "provision-model", help="download and verify the pinned embedding model"
-    )
-    models.add_argument("kind", nargs="?", choices=("embedding", "reranker"), default="embedding")
+    models = commands.add_parser("provision-model", help="download and verify a pinned local model")
+    models.add_argument("kind", nargs="?", choices=tuple(MODELS), default="embedding")
     vectors = commands.add_parser(
         "build-vectors", help="activate vectors for one exact indexed version"
     )
     vectors.add_argument("package")
     vectors.add_argument("--version", required=True)
+    ask = commands.add_parser("ask", help="answer from accepted evidence at one exact version")
+    ask.add_argument("package")
+    ask.add_argument("question")
+    ask.add_argument("--version", required=True)
+    ask.add_argument("--json", action="store_true", help="emit a replayable JSON answer")
     search = commands.add_parser("query", help="rank candidates within one resolved version")
     search.add_argument("package")
     search.add_argument("question")
@@ -340,7 +364,12 @@ def main(argv: list[str] | None = None) -> int:
             from refbound.doctor import doctor
 
             result = doctor(
-                db_path, settings.model, settings.policy, settings.retrieval, settings.reranker
+                db_path,
+                settings.model,
+                settings.policy,
+                settings.retrieval,
+                settings.reranker,
+                check_generator=settings.generator is not None,
             )
             if result["database"]["status"] != "ready":
                 exit_code = 1
@@ -360,13 +389,16 @@ def main(argv: list[str] | None = None) -> int:
             )
             result = asdict(binding)
         elif args.command == "provision-model":
-            manifest = RERANKER if args.kind == "reranker" else EMBEDDING
+            manifest = MODELS[args.kind]
             provision(manifest, settings.model.root.resolve() / args.kind)
             result = {
                 "artifact_revision": manifest.revision,
                 "files": len(manifest.files),
-                "representation_fingerprint": REPRESENTATION.fingerprint(),
             }
+            if args.kind == "embedding":
+                result["representation_fingerprint"] = REPRESENTATION.fingerprint()
+            else:
+                result["artifact"] = manifest.repository
         elif args.command == "build-vectors":
             with embedding_runtime(settings.model) as embedder:
                 result = asdict(
@@ -378,6 +410,24 @@ def main(argv: list[str] | None = None) -> int:
                         embedder.embed,
                     )
                 )
+        elif args.command == "ask":
+            answer = ask_index(
+                db_path,
+                args.package,
+                args.question,
+                args.version,
+                settings.model,
+                settings.retrieval,
+                settings.reranker,
+                settings.policy,
+                settings.generator,
+            )
+            failed = answer.verdict in {"RETRIEVAL_UNAVAILABLE", "GENERATION_UNAVAILABLE"}
+            if not args.json:
+                print(render(answer), file=sys.stderr if failed else sys.stdout)
+                return int(failed)
+            result = asdict(answer)
+            exit_code = int(failed)
         elif args.command == "query":
             retrieval_only = args.retrieval_only or args.mode != "hybrid"
             if retrieval_only and (args.policy is not None or args.diagnostic_candidates):

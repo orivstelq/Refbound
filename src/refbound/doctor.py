@@ -10,7 +10,7 @@ from refbound.application import configured_policy
 from refbound.database import SCHEMA_VERSION, connection, schema_version, transaction
 from refbound.embeddings import REPRESENTATION, ModelSettings
 from refbound.inputs import RefboundError
-from refbound.model_artifacts import EMBEDDING, RERANKER, verify_model
+from refbound.model_artifacts import EMBEDDING, GENERATOR, verify_model
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings
 from refbound.vectors import find_representation
@@ -24,6 +24,8 @@ def doctor(
     policy_path: Path,
     retrieval: RetrievalSettings,
     reranker: RerankSettings,
+    *,
+    check_generator: bool = False,
 ) -> dict[str, Any]:
     report: dict[str, Any] = {
         "response_schema_version": 1,
@@ -114,8 +116,11 @@ def doctor(
         if "sqlite-vec" in str(error):
             report["sqlite_vec"] = {"status": "unavailable"}
 
-    for label, manifest in (("embedding", EMBEDDING), ("reranker", RERANKER)):
-        directory = model.root.resolve() / label
+    manifests = {"embedding": EMBEDDING, "reranker": reranker.manifest}
+    if check_generator:
+        manifests["generator"] = GENERATOR
+    for label, manifest in manifests.items():
+        directory = model.root.resolve() / (reranker.directory if label == "reranker" else label)
         try:
             verify_model(manifest, directory)
             report["models"][label] = {"status": "verified", "revision": manifest.revision}

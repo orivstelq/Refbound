@@ -28,7 +28,7 @@ from refbound.ranking import (
     symbol_score,
     weighted_rrf,
 )
-from refbound.reranker import RERANKER_FINGERPRINT, Relevance, RerankSettings, Score
+from refbound.reranker import Relevance, RerankSettings, Score, reranker_fingerprint
 from refbound.resolution import Diagnostic, resolve_version
 from refbound.scoped_bm25 import ScopeBudgetExceeded, scoped_matches
 from refbound.signals import candidate_signals, facets, reranker_input, warnings
@@ -447,7 +447,7 @@ def _trust_result(
     limit: int,
     trust: TrustRun,
 ) -> QueryResult:
-    result = replace(baseline, reranker_fingerprint=RERANKER_FINGERPRINT)
+    result = replace(baseline, reranker_fingerprint=reranker_fingerprint(trust.settings.manifest))
     policy = trust.calibration
     if trust.policy_path is not None or policy is not None:
         try:
@@ -458,6 +458,7 @@ def _trust_result(
                 policy,
                 baseline.representation_fingerprint or "",
                 retrieval_fingerprint(baseline.mode, settings, trust.settings, include_symbols),
+                trust.settings,
             )
             result = replace(
                 result, policy_fingerprint=policy.fingerprint(), calibration_scope="development"

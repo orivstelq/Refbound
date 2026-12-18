@@ -8,9 +8,8 @@ from hashlib import sha256
 from pathlib import Path
 
 from refbound.inputs import RefboundError
-from refbound.model_artifacts import RERANKER
 from refbound.ranking import RetrievalSettings
-from refbound.reranker import RERANKER_FINGERPRINT, RerankSettings
+from refbound.reranker import RerankSettings, reranker_fingerprint
 from refbound.resolution import Diagnostic
 from refbound.signals import FEATURE_VERSION, CandidateSignals
 
@@ -30,11 +29,15 @@ def digest_json(data: object) -> str:
 def retrieval_fingerprint(
     mode: str, settings: RetrievalSettings, reranking: RerankSettings, include_symbols: bool
 ) -> str:
+    parameters = asdict(reranking)
+    if reranking.profile == "m3-v1":
+        # The original configuration predates named profiles. Keep its digest stable.
+        del parameters["profile"]
     return digest_json(
         {
             "mode": mode,
             "retrieval": asdict(settings),
-            "reranker": asdict(reranking),
+            "reranker": parameters,
             "include_symbols": include_symbols,
             "candidate_assembly": "rrf-prefix-first-verified-citation-v1",
         }
@@ -125,11 +128,13 @@ def load_policy(path: Path) -> Calibration:
     return policy
 
 
-def require_compatible(policy: Calibration, embedding: str, retrieval: str) -> None:
+def require_compatible(
+    policy: Calibration, embedding: str, retrieval: str, reranker: RerankSettings
+) -> None:
     if (
-        policy.reranker_artifact != RERANKER.repository
-        or policy.reranker_revision != RERANKER.revision
-        or policy.reranker_fingerprint != RERANKER_FINGERPRINT
+        policy.reranker_artifact != reranker.manifest.repository
+        or policy.reranker_revision != reranker.manifest.revision
+        or policy.reranker_fingerprint != reranker_fingerprint(reranker.manifest)
         or policy.embedding_fingerprint != embedding
         or policy.retrieval_fingerprint != retrieval
     ):

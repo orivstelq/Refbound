@@ -28,6 +28,7 @@ def configured_policy(
         policy,
         REPRESENTATION.fingerprint(),
         retrieval_fingerprint("hybrid", retrieval, reranker, True),
+        reranker,
     )
     return policy
 

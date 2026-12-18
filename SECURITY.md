@@ -7,10 +7,16 @@
 - Provision models explicitly from pinned revisions and verify artifact digests before loading. Use data-only ONNX and tokenizer artifacts. Disable remote executable model code and use isolated local caches.
 - Enable SQLite extension loading only while loading an explicitly trusted bundled extension from a verified path. Disable it immediately afterward. Treat native extensions and model parsers as trusted runtime dependencies requiring updates.
 - Disable telemetry. Default to no external generation and no document uploads. Provisioning dependencies and models is an explicit network operation. Retrieval must support offline operation.
-- Serve exactly four read-only tools over MCP stdio for version inventory, evidence, API comparison and inline citation verification. The operator chooses the index, policy and model root before startup. Tool inputs cannot override these paths or provision artifacts. Open SQLite in `mode=ro` with `query_only` enabled. SQLite may maintain WAL coordination sidecars. Keep stdout reserved for protocol messages and send operational logs to stderr.
+- Serve exactly five read-only tools over MCP stdio for version inventory, evidence, API comparison, static call checking and inline citation verification. The operator chooses the index, policy and model root before startup. Tool inputs cannot override these paths or provision artifacts. Open SQLite in `mode=ro` with `query_only` enabled. SQLite may maintain WAL coordination sidecars. Keep stdout reserved for protocol messages and send operational logs to stderr.
 - Fail closed on unsupported or ambiguous version resolution and invalid evidence provenance. Verify exact snapshot membership and reconstruct quotes from original bytes. Content hashes help with integrity. Delimiters and injection filters cannot establish trust in source instructions or semantic claims.
 
 Report vulnerabilities privately to the maintainers using GitHub private vulnerability reporting if enabled. Avoid public disclosure of exploit details before coordination.
+
+## Local generation
+
+Only the CLI can invoke the explicitly configured generator. A fixed worker verifies the pinned ONNX graph and tokenizer before loading them. It accepts an input prompt on stdin, runs greedy decoding and exits. It has no tool interface, shell evaluation, remote inference fallback or executable model code. The parent enforces a wall-clock timeout. The worker shares the operator's OS privileges. The native runtime and model parsers remain trusted dependencies.
+
+Passages, questions and generated claims are untrusted data. Validate the complete structured response before displaying any claim. Escape role markers in prompt data and suppress terminal control characters in displayed text. The JSON citation retains the original quote. Never run generated commands automatically. Warnings and citation checks cannot prove that a statement follows from a source.
 
 ## MCP disclosure and resource limits
 

@@ -1,0 +1,213 @@
+"""Turn accepted hybrid evidence into cited claims for one exact version."""
+
+import sqlite3
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from refbound.application import decode_json, query_index
+from refbound.embeddings import ModelSettings, embedding_runtime
+from refbound.generator import MAX_OUTPUT_BYTES, GenerationInput, GeneratorSettings, generate
+from refbound.inputs import InputError, RefboundError
+from refbound.ranking import RetrievalSettings
+from refbound.reranker import RerankSettings, reranking_runtime
+from refbound.resolution import Diagnostic, resolve_version
+from refbound.retrieval import QueryResult, TrustRun
+from refbound.signals import warnings
+from refbound.store import Binding, Citation, verify_citation
+
+
+@dataclass(frozen=True)
+class Claim:
+    text: str
+    citation_id: str
+
+
+@dataclass(frozen=True)
+class Answer:
+    requested_package: str
+    requested_version: str
+    verdict: str
+    diagnostics: tuple[Diagnostic, ...]
+    scope: Binding | None = None
+    claims: tuple[Claim, ...] = ()
+    citations: dict[str, Citation] = field(default_factory=dict)
+    unsupported: tuple[str, ...] = ()
+    representation_fingerprint: str | None = None
+    reranker_fingerprint: str | None = None
+    policy_fingerprint: str | None = None
+    generator: str | None = None
+    response_schema_version: int = 1
+
+    def failure(self, verdict: str, code: str, message: str) -> "Answer":
+        return replace(self, verdict=verdict, diagnostics=(Diagnostic(code, message[:500]),))
+
+
+def parse_claims(raw: str, supplied: dict[str, str]) -> tuple[Claim, ...]:
+    """Reject the whole response on any invalid claim or out-of-band answer text."""
+    if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_OUTPUT_BYTES:
+        raise ValueError("invalid response size")
+    value = decode_json(raw)
+    if not isinstance(value, dict) or value.keys() != {"claims"}:
+        raise ValueError("expected claims object")
+    rows = value["claims"]
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 8:
+        raise ValueError("expected one to eight claims")
+    result = []
+    for row in rows:
+        if not isinstance(row, dict) or row.keys() != {"text", "citation_id"}:
+            raise ValueError("expected a cited claim")
+        text, key = row["text"], row["citation_id"]
+        if (
+            not isinstance(key, str)
+            or key not in supplied
+            or not isinstance(text, str)
+            or not text.strip()
+            or len(text) > 500
+            or not text.isprintable()
+            or warnings(text)
+        ):
+            raise ValueError("invalid claim or citation ID")
+        result.append(Claim(text.strip(), key))
+    return tuple(result)
+
+
+def _verified_sources(database: Path, result: QueryResult) -> dict[str, Citation]:
+    target = resolve_version(result.requested_package, result.requested_version, None).target
+    if (
+        target is None
+        or result.scope is None
+        or result.sufficiency != "calibrated"
+        or result.mode != "hybrid"
+        or not result.policy_fingerprint
+        or not 1 <= len(result.evidence) <= 8
+    ):
+        raise RefboundError("expected accepted evidence for one resolved scope")
+    sources = {}
+    for i, item in enumerate(result.evidence, 1):
+        # Only the exact occurrence selected by the reranker can enter the prompt.
+        if len(item.occurrences) != 1 or item.scope != result.scope or item.warnings:
+            raise RefboundError("unexpected accepted occurrence or scope")
+        citation = item.occurrences[0]
+        ref = citation.reference
+        if (
+            ref is None
+            or item.reranker is None
+            or ref.reference_id != item.reranker.citation_reference_id
+            or ref.chunk_sha256 != item.candidate_id
+            or ref.commit != result.scope.commit
+            or ref.repository != result.scope.repository
+        ):
+            raise RefboundError("accepted citation disagrees with reranking or snapshot")
+        sources[f"S{i}"] = verify_citation(
+            database, target.package, target.version, ref, citation.quote
+        )
+    return sources
+
+
+def ask_index(
+    database: Path,
+    package: str,
+    question: str,
+    version: str,
+    model: ModelSettings,
+    retrieval: RetrievalSettings,
+    reranker: RerankSettings,
+    policy: Path,
+    generator: GeneratorSettings | None,
+) -> Answer:
+    answer = Answer(package[:200], version[:128], "RETRIEVAL_UNAVAILABLE", ())
+    try:
+        with (
+            embedding_runtime(model) as embedder,
+            reranking_runtime(model.root, reranker) as ranker,
+        ):
+            result = query_index(
+                database,
+                package,
+                question,
+                lambda raw: embedder.embed([raw], query=True)[0],
+                retrieval,
+                TrustRun(ranker.score, reranker, policy),
+                version=version,
+            )
+    except InputError:
+        raise
+    except (RefboundError, OSError, sqlite3.Error, ImportError) as error:
+        return answer.failure("RETRIEVAL_UNAVAILABLE", "RETRIEVAL_FAILED", str(error))
+
+    answer = replace(
+        answer,
+        scope=result.scope,
+        verdict=result.verdict,
+        diagnostics=result.diagnostics,
+        representation_fingerprint=result.representation_fingerprint,
+        reranker_fingerprint=result.reranker_fingerprint,
+        policy_fingerprint=result.policy_fingerprint,
+    )
+    signals = result.decision_signals
+    if result.verdict in {"VERSION_UNAVAILABLE", "VERSION_AMBIGUOUS", "RETRIEVAL_UNAVAILABLE"}:
+        return answer
+    if result.verdict == "INSUFFICIENT_EVIDENCE":
+        return replace(answer, unsupported=signals.missing_requirements if signals else ())
+    if (
+        result.verdict not in {"SUFFICIENT_EVIDENCE", "PARTIAL_EVIDENCE"}
+        or signals is None
+        or not signals.supported_facets
+        or bool(signals.missing_requirements) != (result.verdict == "PARTIAL_EVIDENCE")
+    ):
+        return answer.failure("RETRIEVAL_UNAVAILABLE", "POLICY_REQUIRED", "invalid policy decision")
+    try:
+        sources = _verified_sources(database, result)
+    except (RefboundError, OSError, sqlite3.Error, UnicodeError) as error:
+        return answer.failure("RETRIEVAL_UNAVAILABLE", "PROVENANCE_INVALID", str(error))
+    if generator is None:
+        return answer.failure(
+            "GENERATION_UNAVAILABLE",
+            "GENERATOR_NOT_CONFIGURED",
+            "configure [generator] in the local TOML file",
+        )
+    answer = replace(answer, generator=generator.model)
+    passages = {key: source.quote for key, source in sources.items()}
+    try:
+        raw = generate(model.root, generator, GenerationInput(signals.supported_facets, passages))
+        claims = parse_claims(raw, passages)
+    except TimeoutError:
+        return answer.failure("GENERATION_UNAVAILABLE", "GENERATOR_TIMEOUT", "generation timed out")
+    except (RefboundError, OSError) as error:
+        return answer.failure("GENERATION_UNAVAILABLE", "GENERATOR_FAILED", str(error))
+    except (ValueError, RecursionError):
+        return answer.failure(
+            "GENERATION_UNAVAILABLE", "INVALID_GENERATION", "invalid or uncited model output"
+        )
+    return replace(
+        answer,
+        claims=claims,
+        citations={claim.citation_id: sources[claim.citation_id] for claim in claims},
+        unsupported=signals.missing_requirements,
+    )
+
+
+def _display(text: str) -> str:
+    return "".join(char if char.isprintable() else " " for char in text)
+
+
+def render(answer: Answer) -> str:
+    lines = [f"{claim.text} [{claim.citation_id}]" for claim in answer.claims]
+    if lines:
+        lines.extend(("", "Sources"))
+        for key, citation in answer.citations.items():
+            ref = citation.reference
+            assert ref is not None
+            lines.append(
+                f"[{key}] {ref.package} {ref.version}  {ref.repository}@{ref.commit}  "
+                f"{_display(ref.source_path)}:{ref.start_line}-{ref.end_line}"
+            )
+            excerpt = _display(citation.quote).strip()
+            lines.append("    " + (excerpt[:277] + "..." if len(excerpt) > 280 else excerpt))
+    else:
+        lines.append(answer.verdict.replace("_", " ").capitalize())
+        lines.extend(f"{d.code}  {_display(d.message)}" for d in answer.diagnostics)
+    if answer.unsupported:
+        lines.extend(("", "Unsupported by the indexed sources"))
+        lines.extend(f"- {_display(part)}" for part in answer.unsupported)
+    return "\n".join(lines)

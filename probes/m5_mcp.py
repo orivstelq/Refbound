@@ -179,6 +179,7 @@ async def measure(
                     "list_versions",
                     "query_evidence",
                     "compare_api",
+                    "check_calls",
                     "verify_citation",
                 }
                 # Read the child's instrumentation without changing its file offset.

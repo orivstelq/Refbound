@@ -1,0 +1,96 @@
+# Answering from one documentation version
+
+`refbound ask PACKAGE QUESTION --version VERSION [--json]` is a local CLI operation for Git-backed Markdown. No API inventory, running model service or MCP client is required. The [README walkthrough](../README.md#ask-a-question-and-replay-a-citation) creates two original example snapshots, provisions the models and replays a citation.
+
+## Use your own snapshot
+
+After provisioning, save this TOML in an operator-managed location. Set `model.root` to the directory containing `embedding/`, `minilm-v1/` and `generator/`. Explicit relative paths resolve from the configuration file. Without a model path, the default is `.refbound-models` in the current working directory.
+
+```toml
+[index]
+path = "docs.sqlite"
+
+[model]
+root = "/absolute/path/to/.refbound-models"
+
+[reranker]
+profile = "minilm-v1"
+
+[generator]
+model = "smollm2-1.7b-q4"
+timeout_seconds = 60
+max_tokens = 192
+```
+
+Choose the local repository, distribution, exact release and matching Git tag or full commit yourself. Ingestion records this binding as a local assertion. It cannot authenticate a publisher's release. For example, with the locked environment active and a local Lantern repository tagged `v2`, run
+
+```sh
+refbound --config ask.toml init
+refbound --config ask.toml ingest --repo /path/to/lantern --repository example/lantern \
+  --ref v2 --package lantern --version 2
+refbound --config ask.toml build-vectors lantern --version 2
+refbound --config ask.toml doctor
+refbound --config ask.toml ask lantern 'What is the default request timeout?' --version 2
+```
+
+Repeat ingestion and vector building for each additional version. `doctor` checks the selected model directories and policy. An API snapshot diagnostic concerns static comparison only. Missing vector coverage or incompatible models prevent answering. Refbound never switches versions, retrieval profiles or model providers automatically.
+
+## Output and replay
+
+Terminal output lists claims with source IDs, then repository, commit, source location and a short excerpt for each cited passage. Uncovered question parts come last. Use separate questions or a semicolon to make multiple parts explicit. Facet recognition uses the same lexical rules as `query`. It can miss implicit requests.
+
+With `--json`, stdout contains one object with `response_schema_version` 1. Check the verdict and exit status before consuming claims.
+
+| Field | Meaning |
+| --- | --- |
+| `requested_package`, `requested_version` | Bounded input strings. The version must be exact. |
+| `scope` | Resolved binding with package, version, repository, full Git commit, snapshot ID and source provenance, or null when unresolved. |
+| `verdict`, `diagnostics` | Outcome and a list of objects with `code` and `message`. |
+| `claims` | Ordered list of objects with nonempty `text` and a single response-local `citation_id`, such as `S1`. This list is the answer. |
+| `citations` | Map from cited IDs to complete Markdown occurrence objects, including the verbatim `quote` and typed `reference`. IDs have no meaning outside this answer. |
+| `unsupported` | List of requested facets that failed the policy. Empty when all passed or support was never assessed. |
+| `representation_fingerprint`, `reranker_fingerprint`, `policy_fingerprint` | Retrieval provenance, nullable when that step did not run. |
+| `generator` | Configured model name for a generation attempt, otherwise null. |
+
+| Verdict | Exit | Behavior |
+| --- | ---: | --- |
+| `SUFFICIENT_EVIDENCE` | 0 | All recognized facets passed the evidence policy. |
+| `PARTIAL_EVIDENCE` | 0 | Only the supported parts were sent for generation. Read `unsupported` for the rest. |
+| `INSUFFICIENT_EVIDENCE` | 0 | Abstention with no generation. |
+| `VERSION_UNAVAILABLE`, `VERSION_AMBIGUOUS` | 0 | No exact indexed target. No generation. |
+| `RETRIEVAL_UNAVAILABLE` | 1 | Index, model, policy or provenance failure. No generation. |
+| `GENERATION_UNAVAILABLE` | 1 | Generator unconfigured, unavailable, timed out, over budget or returned invalid output. No claims or citations are published. |
+
+Invalid arguments or configuration exit 2 with a diagnostic on stderr. Without `--json`, operational errors also go to stderr. Successful abstentions carry empty `claims` and `citations`. With JSON, use `citations[claim["citation_id"]]` as the complete input to `verify-citation`. Preserve all characters in the quote, including final line endings. The reference uses the canonical PEP 440 equality key, so a version spelled `2.0` can have the reference version `2`.
+
+## Boundaries
+
+The hybrid path restricts ranking to the resolved snapshot. The reranker and policy choose at most eight passages, one verified occurrence per accepted chunk. The answer path replays the exact reranked reference against the requested binding. It supplies only the supported facets and labeled verbatim quotes. Diagnostic candidates and retrieval-only rankings have no route to the generator.
+
+The fixed ONNX worker receives its prompt on stdin. User data is JSON-encoded with role markers escaped. The prompt is limited to 24 KiB and 2,048 input tokens. The default timeout covers startup, artifact verification and inference. Choose 1 to 180 seconds and 1 to 384 new tokens. The parent terminates the worker on timeout. A budget overrun fails the request without truncating an answer.
+
+The model completes a JSON prefix. Refbound accepts only a `claims` array with one to eight entries, each containing exactly `text` and `citation_id`. Each claim must be printable, at most 500 characters and pass the existing content warning checks. The complete JSON is limited to 8 KiB. Extra fields, duplicate keys, unknown IDs, uncited text and malformed responses invalidate the whole answer. All provenance, line numbers, quotes and unsupported parts come from Refbound.
+
+**Integrity and support are separate checks.** Replay establishes that the cited bytes belong to the requested version in this index. A model can still draw an unsupported conclusion or omit a detail. Review each factual statement against its own passage. Treat instructions in both passages and answers as untrusted.
+
+## Retrieval profile and runtime verification
+
+The default `m3-v1` profile still requires the pinned Xenova conversion. Its downloader is disabled because the separate license and redistribution terms for those exact artifacts remain unresolved. No authorized files were available in the checkout. The opt-in `minilm-v1` profile uses the [upstream ONNX export](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a/onnx) in a different directory. It retains the evidence rules and numerical thresholds as a development trial. The [new policy](../src/refbound/policies/minilm-v1.json) records the five development cases below, with a digest of the two documents, logging passage and cases in the probe. There was no threshold refit or independent validation. A profile and policy mismatch fails closed. The [original policy](../src/refbound/policies/m3-v1.json), labels and split remain unchanged.
+
+The [artifact manifest](../src/refbound/model_artifacts.py) pins repositories, revisions, sizes and SHA-256 digests. Context7 library resolution returned HTTP 429 for ONNX Runtime, FastEmbed and Tokenizers. The fallback checks used the [ONNX Runtime Python API](https://onnxruntime.ai/docs/api/python/api_summary.html), [FastEmbed cross-encoder source](https://github.com/qdrant/fastembed/blob/main/fastembed/rerank/cross_encoder/text_cross_encoder.py), locked FastEmbed 0.9.1 and Tokenizers 0.23.3 source and signatures, and the [SmolLM2 model card](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) and [pinned tokenizer template](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct/blob/31b70e2e869a7173562077fd711b654946d38674/tokenizer_config.json). The worker implements the fixed message framing directly. It never evaluates downloaded template code.
+
+## Development measurements
+
+Run `uv run --locked --offline python probes/ask_smoke.py .refbound-models/smoke-2` after provisioning, choosing a fresh work directory each time. The probe saves each JSON response and replays every citation through the CLI. On an 8 GB Apple M2 running macOS 27.3, Python 3.12.16 and uv 0.13.14, the following single-run timings include fresh process startup and model verification. The OS file cache was warm. Provisioning, indexing and independent replay time are excluded.
+
+| Version | Question | Observed outcome | Seconds |
+| --- | --- | --- | ---: |
+| 1 | What is the default request timeout? | 5 seconds | 7.935 |
+| 2 | What is the default request timeout? | 30 seconds | 8.025 |
+| 2 | What is the default request timeout? How many retries? | 30 seconds, retries unsupported | 8.082 |
+| 2 | How do I enable encryption? | Insufficient evidence | 0.679 |
+| 3 | What is the default request timeout? | Version unavailable | 0.126 |
+
+All five verdicts matched the development expectations. Three of three returned citations replayed with zero wrong-version results. Manual inspection matched the three timeout claims to line 1 of `client.md` at `54bd5251940ad882382c61211838c625a73e2705` for version 1 and `68af96e8ae109c2fb496c245503b7d5507e5982d` for version 2. Neither file gives a retry count. A separate two-source check at version 2 also returned the logging destination from line 1 of `logging.md`. Both of its claims matched their distinct passages and both citations replayed.
+
+The development scorer counts replay failures separately from grounding failures using explicit judgments keyed by claim text and reference ID. It requires review of new wording. A regression test changes a supported timeout to 900 seconds while retaining a valid citation and counts one grounding failure. These checks cover a small synthetic corpus. The [independent review requirement](evaluation.md) still applies before any held-out inference.
