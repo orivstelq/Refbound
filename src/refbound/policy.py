@@ -8,15 +8,18 @@ from hashlib import sha256
 from pathlib import Path
 
 from refbound.inputs import RefboundError
+from refbound.polarity import scoped_polarity
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings, reranker_fingerprint
 from refbound.resolution import Diagnostic
 from refbound.signals import FEATURE_VERSION, CandidateSignals
+from refbound.store import Citation
 
 POLICY_SCHEMA = 1
 RULES = (
     "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1"
 )
+SCOPED_RULES = RULES + "; scoped-polarity-v1"
 DEFAULT_POLICY = Path(__file__).with_name("policies") / "m3-v1.json"
 
 
@@ -95,7 +98,7 @@ def load_policy(path: Path) -> Calibration:
             type(policy.policy_schema_version) is not int
             or policy.policy_schema_version != POLICY_SCHEMA
             or policy.feature_version != FEATURE_VERSION
-            or policy.decision_rules != RULES
+            or policy.decision_rules not in (RULES, SCOPED_RULES)
             or not all(
                 isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
                 for value in (
@@ -178,6 +181,8 @@ def decide(
     embedding_truncated: bool,
     thresholds: Thresholds,
     limit: int,
+    *,
+    scoped_sources: dict[str, Citation] | None = None,
 ) -> Decision:
     top = rows[0].relevance.score if rows else None
     margin = top - rows[1].relevance.score if top is not None and len(rows) > 1 else None
@@ -190,6 +195,8 @@ def decide(
         and not row.relevance.passage_truncated
         and row.explicit_symbol_present
     ]
+    if scoped_sources is not None:
+        passing = scoped_polarity(passing, facets, scoped_sources)
     conflicts = {
         index
         for row in passing

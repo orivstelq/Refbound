@@ -87,6 +87,8 @@ The [artifact manifest](../src/refbound/model_artifacts.py) pins repositories, r
 
 The [HTTPX development review](httpx-ask-review.md) records a separate eight-case CLI run, including false abstentions, failed generation attempts and manual support checks.
 
+The [follow-up polarity review](polarity-review.md) compares those same cases under the baseline and an opt-in candidate, plus four new questions. To try the candidate, keep the `minilm-v1` reranker and set `[evidence].policy` to the path of [minilm-v2.json](../src/refbound/policies/minilm-v2.json). Omitting this override keeps the baseline. The candidate still produced an unsupported claim about a removed argument.
+
 Run `uv run --locked --offline python probes/ask_smoke.py .refbound-models/smoke-2` after provisioning, choosing a fresh work directory each time. The probe saves each JSON response and replays every citation through the CLI. On an 8 GB Apple M2 running macOS 27.3, Python 3.12.16 and uv 0.13.14, the following single-run timings include fresh process startup and model verification. The OS file cache was warm. Provisioning, indexing and independent replay time are excluded.
 
 | Version | Question | Observed outcome | Seconds |

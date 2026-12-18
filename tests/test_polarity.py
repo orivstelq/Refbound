@@ -1,0 +1,143 @@
+"""Development-only evidence decisions. No model or held-out cases."""
+
+from dataclasses import replace
+
+import pytest
+
+from refbound.application import configured_policy
+from refbound.inputs import RefboundError
+from refbound.policy import DEFAULT_POLICY, Decision, Thresholds, decide
+from refbound.ranking import RetrievalSettings
+from refbound.reranker import Relevance, RerankSettings
+from refbound.signals import candidate_signals, facets
+from refbound.store import Citation, CitationReference, SourceHeading
+
+QUESTION = "What is the default upload timeout?"
+DIRECT = "The default upload timeout is five seconds."
+MIXED = (
+    "Acme has a default upload timeout, meaning that if a connection is not established "
+    "then an error is raised. " + DIRECT
+)
+COMPARE = "Acme has a default upload timeout, whereas Rival has no default upload timeout."
+STATUS = "Is the deprecated `cache_dirs` option still available or was it removed?"
+OLD = "The `cache_dirs` option is deprecated. It still works but will be removed later."
+NEW = "The deprecated `cache_dirs` option was removed."
+
+
+def passage(text: str, release: str = "", path: str = "notes.md") -> Citation:
+    ref = CitationReference(
+        "acme", "2.1", "example/acme", "a" * 40, "b" * 64, path, "c" * 64, 0, len(text), 2, 2
+    )
+    headings = (SourceHeading(release, 2, 1),) if release else ()
+    return Citation(path, "c" * 64, headings, 0, len(text), 2, 2, text, reference=ref)
+
+
+def decision(question: str, *sources: Citation, candidate: bool = True) -> Decision:
+    parts = facets(question)
+    by_id = {str(i): s for i, s in enumerate(sources)}
+    rows = [
+        candidate_signals(
+            key,
+            parts,
+            question,
+            None,
+            source,
+            Relevance(9 - i, False, False),
+            frozenset({"dense", "bm25"}),
+        )
+        for i, (key, source) in enumerate(by_id.items())
+    ]
+    return decide(
+        rows,
+        parts,
+        None,
+        frozenset(),
+        False,
+        Thresholds(2, 0.7, 0.75),
+        10,
+        scoped_sources=by_id if candidate else None,
+    )
+
+
+def test_scoped_polarity_is_an_explicit_policy_choice() -> None:
+    settings = RetrievalSettings()
+    model = RerankSettings(profile="minilm-v1")
+    baseline = configured_policy(DEFAULT_POLICY.with_name("minilm-v1.json"), settings, model)
+    path = DEFAULT_POLICY.with_name("minilm-v2.json")
+    candidate = configured_policy(path, settings, model)
+    assert (
+        baseline.fingerprint() == "5486b18101cb4c07f1076625543a97bc7adc2fc85006fe156447b4dcd0c45da5"
+    )
+    assert (
+        candidate.fingerprint()
+        == "60b7def9a571149c50779750b9848981177110d9cfa39f645d14cc3025afd1d1"
+    )
+    assert replace(candidate, decision_rules=baseline.decision_rules) == baseline
+    with pytest.raises(RefboundError, match="does not match"):
+        configured_policy(path, settings, RerankSettings())
+
+
+def test_incidental_negation_does_not_veto_relevant_evidence() -> None:
+    rows = (passage(MIXED), passage(DIRECT), passage(COMPARE))
+    assert decision(QUESTION, *rows, candidate=False).signals.polarity_conflicts == 1
+    assert decision(QUESTION, *rows).accepted == ("1",)
+    assert decision(QUESTION, rows[0]).accepted == ("0",)
+    borrowed = passage("Acme records errors, while Rival has no default upload timeout.")
+    assert not decision(QUESTION, borrowed).accepted
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        "There is no default upload timeout.",
+        "The default upload timeout is not five seconds.",
+        "The default upload timeout is not enforced when streaming.",
+        "The default upload timeout applies, except when no account is active.",
+        "Acme has a default upload timeout, while Acme has no default upload timeout.",
+        "The default upload timeout is set, meaning the upload timeout is not optional.",
+        "The default upload timeout is five seconds, so it is not always enforced.",
+    ],
+)
+def test_direct_conditional_and_ambiguous_conflicts_still_block(conflict: str) -> None:
+    for rows in [(passage(DIRECT), passage(conflict)), (passage(MIXED + " " + conflict),)]:
+        result = decision(QUESTION, *rows)
+        assert not result.accepted and result.signals.polarity_conflicts == 1
+
+
+def test_only_a_later_documented_removal_supersedes_the_old_notice() -> None:
+    old, new = passage(OLD, "1.9"), passage(NEW, "1.10 (March)")
+    assert decision(STATUS, old).accepted == ("0",)
+    assert decision(STATUS, old, new).accepted == ("1",)
+    assert decision(STATUS, new, old).accepted == ("0",)
+    for other in [
+        passage(NEW),
+        passage(NEW, "1.9"),
+        passage(NEW, "2.2"),
+        passage(NEW, "2.0", "other.md"),
+        passage(NEW, "1.8"),
+    ]:
+        assert not decision(STATUS, old, other).accepted
+
+
+def test_similar_replacement_does_not_establish_usability() -> None:
+    replacement = passage("The deprecated `cache_dir` option is still available.")
+    assert not decision(STATUS, replacement).accepted
+    assert decision(STATUS, replacement, passage(NEW)).accepted == ("1",)
+    assert not decision("Is the `cache_dirs` option usable?", passage(NEW), replacement).accepted
+    for text in [
+        "The `cache_dirs` option is deprecated. The `cache_dir` option still works.",
+        "The `cache_dirs` option still works only in compatibility mode.",
+        "The deprecated `cache_dirs` option was removed unless legacy mode is active.",
+        "The deprecated `cache_dirs` option is scheduled for removal.",
+        NEW + " It still works.",
+        NEW + "\nIt is still available in compatibility mode.",
+    ]:
+        assert not decision(STATUS, passage(text)).accepted
+
+
+def test_future_release_or_heading_alone_cannot_supply_the_answer() -> None:
+    assert not decision(STATUS, passage(NEW, "2.2")).accepted
+    comparison = passage("Acme records errors, while Rival has no default upload timeout.")
+    assert not decision(
+        QUESTION, replace(comparison, headings=(SourceHeading("Default upload timeout", 1, 1),))
+    ).accepted

@@ -12,6 +12,7 @@ from refbound.database import BASE_SCHEMA_VERSION, connection, schema_version, t
 from refbound.embeddings import REPRESENTATION, Embedded
 from refbound.inputs import InputError, Limits, RefboundError
 from refbound.policy import (
+    SCOPED_RULES,
     Calibration,
     DecisionSignals,
     decide,
@@ -499,6 +500,11 @@ def _trust_result(
         any(note.code == "QUERY_EMBEDDING_TRUNCATED" for note in baseline.diagnostics),
         policy.thresholds,
         limit,
+        scoped_sources=(
+            {item.candidate_id: item.occurrences[0] for item in reranked}
+            if policy.decision_rules == SCOPED_RULES
+            else None
+        ),
     )
     accepted_items = (item for item in reranked if item.candidate_id in decision.accepted)
     accepted = tuple(

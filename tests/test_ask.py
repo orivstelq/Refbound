@@ -420,3 +420,84 @@ def test_example_ids_are_bounded_and_cannot_supply_new_code() -> None:
     ):
         with pytest.raises(ValueError):
             answer.parse_claims(json.dumps({"claims": [one]}), other)
+
+
+def test_recorded_timeout_errors_have_replayable_but_unsupported_claims(
+    index: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One source can show both setting and disabling, in different contexts."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "probes"))
+    from ask_smoke import Evaluation, evaluate
+
+    repo = make_repo(tmp_path / "timeouts")
+    (repo / "guide.md").write_text(
+        "Set timeouts for an individual request with httpx.get(url, timeout=10.0). "
+        "Disable timeouts for an individual request with httpx.get(url, timeout=None).\n"
+    )
+    index.run(
+        "ingest",
+        "--package",
+        "demo",
+        "--version",
+        "5",
+        "--repo",
+        str(repo),
+        "--repository",
+        "fixture/ask",
+        "--ref",
+        commit(repo, "both operations"),
+    )
+    index.run("build-vectors", "demo", "--version", "5")
+    payload = index.ask("How do I disable timeouts for an individual request?", "5")
+    citation = payload["citations"]["S1"]
+    path = tmp_path / "both.json"
+    path.write_text(json.dumps(citation))
+    replay = index.run("verify-citation", "demo", "--version", "5", str(path))
+    assert replay["citation_status"] == "verified"
+    ref = replay["citation"]["reference"]["reference_id"]
+    quote = replay["citation"]["quote"]
+    setting, disabling = quote.split("Disable timeouts")
+    assert "httpx.get_json(" not in quote
+    assert "timeout=10.0" in setting and "timeout=10.0" not in disabling
+    assert "timeout=None" in disabling
+
+    # These judgments apply only to this question and this replayed passage.
+    for call, failures in (
+        ("httpx.get_json(url, timeout=None)", 1),
+        ("httpx.get(url, timeout=10.0)", 1),
+        ("httpx.get(url, timeout=None)", 0),
+    ):
+        payload["claims"][0]["text"] = call
+        support = {(call, ref): call in disabling}
+        assert evaluate(payload, {ref}, support) == Evaluation(1, 0, failures)
+
+
+def test_candidate_policy_needs_explicit_selection(index: Fixture, tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "versions")
+    (repo / "guide.md").write_text(
+        "Demo defaults to a ten second timeout, while Rival has no default timeout.\n"
+    )
+    index.run(
+        "ingest",
+        "--package",
+        "demo",
+        "--version",
+        "6",
+        "--repo",
+        str(repo),
+        "--repository",
+        "fixture/ask",
+        "--ref",
+        commit(repo, "comparison"),
+    )
+    index.run("build-vectors", "demo", "--version", "6")
+    question = "What is the default timeout?"
+    before = index.ask(question, "6")
+    assert before["verdict"] == "INSUFFICIENT_EVIDENCE" and not index.calls
+    policy = DEFAULT_POLICY.with_name("minilm-v2.json")
+    index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
+    after = index.ask(question, "6")
+    assert after["verdict"] == "SUFFICIENT_EVIDENCE" and len(index.calls) == 1
+    assert after["policy_fingerprint"] != before["policy_fingerprint"]
+    assert after["reranker_fingerprint"] == before["reranker_fingerprint"]
+    assert after["representation_fingerprint"] == before["representation_fingerprint"]
