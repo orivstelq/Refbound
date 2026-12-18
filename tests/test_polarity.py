@@ -32,7 +32,9 @@ def passage(text: str, release: str = "", path: str = "notes.md") -> Citation:
     return Citation(path, "c" * 64, headings, 0, len(text), 2, 2, text, reference=ref)
 
 
-def decision(question: str, *sources: Citation, candidate: bool = True) -> Decision:
+def decision(
+    question: str, *sources: Citation, candidate: bool = True, lifecycle: bool = False
+) -> Decision:
     parts = facets(question)
     by_id = {str(i): s for i, s in enumerate(sources)}
     rows = [
@@ -56,6 +58,7 @@ def decision(question: str, *sources: Citation, candidate: bool = True) -> Decis
         Thresholds(2, 0.7, 0.75),
         10,
         scoped_sources=by_id if candidate else None,
+        resolve_lifecycle=lifecycle,
     )
 
 
@@ -141,3 +144,39 @@ def test_future_release_or_heading_alone_cannot_supply_the_answer() -> None:
     assert not decision(
         QUESTION, replace(comparison, headings=(SourceHeading("Default upload timeout", 1, 1),))
     ).accepted
+
+
+def test_lifecycle_policy_has_a_distinct_opt_in_fingerprint() -> None:
+    settings = RetrievalSettings()
+    model = RerankSettings(profile="minilm-v1")
+    v2 = configured_policy(DEFAULT_POLICY.with_name("minilm-v2.json"), settings, model)
+    v3 = configured_policy(DEFAULT_POLICY.with_name("minilm-v3.json"), settings, model)
+    assert v3.fingerprint() == "351ada1a8c584471f05e30f09ebdba47c0ae36094cc9fb92bace4aec4a4fd8c6"
+    assert replace(v3, decision_rules=v2.decision_rules) == v2
+
+
+def test_lifecycle_before_selection_and_score_floor() -> None:
+    q = "Is the deprecated `cache_dirs` option still available?"
+    older = passage(OLD, "1.9")
+    newer = passage(NEW, "1.10")
+    assert decision(q, older, newer).accepted == ("0",)
+    for question in [
+        q,
+        STATUS,
+        "Can I still use the `cache_dirs` option?",
+        "Does cache_dirs still work?",
+    ]:
+        assert decision(question, older, newer, lifecycle=True).accepted == ("1",)
+        assert decision(question, newer, older, lifecycle=True).accepted == ("0",)
+        assert decision(question, older, lifecycle=True).accepted == ("0",)
+        for conflict in (
+            passage(NEW),
+            passage(NEW, "1.9"),
+            passage(NEW, "2.2"),
+            passage(NEW, "2.0", "other.md"),
+        ):
+            assert not decision(question, older, conflict, lifecycle=True).accepted
+        # The ninth result scores 1.0. It can prevent a stale answer but
+        # cannot be promoted to evidence by the chronological check.
+        gap = [passage("Other subject.")] * 7
+        assert not decision(question, older, *gap, newer, lifecycle=True).accepted

@@ -14,6 +14,7 @@ from test_m1_store import commit, make_repo
 from refbound import answer
 from refbound.application import configured_policy, query_index
 from refbound.cli import main
+from refbound.database import connection
 from refbound.embeddings import Embedded, Embedder
 from refbound.generator import GenerationInput, GeneratorSettings, generate, prompt
 from refbound.inputs import RefboundError
@@ -585,3 +586,140 @@ def test_unsupported_proposal_can_only_use_its_own_source(
     assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
     assert result["diagnostics"][0]["code"] == "UNSUPPORTED_ANSWER"
     assert not result["claims"] and not result["citations"]
+
+
+def _add_snapshot(index: Fixture, repo: Path, version: str) -> None:
+    index.run(
+        "ingest",
+        "--package",
+        "demo",
+        "--version",
+        version,
+        "--repo",
+        str(repo),
+        "--repository",
+        "fixture/ask",
+        "--ref",
+        commit(repo, version),
+    )
+    index.run("build-vectors", "demo", "--version", version)
+
+
+def _replay_answer(index: Fixture, result: dict[str, Any]) -> None:
+    for claim in result["claims"]:
+        citation = result["citations"][claim["citation_id"]]
+        path = index.config.with_name("replay.json")
+        path.write_text(json.dumps(citation))
+        replay = index.run(
+            "verify-citation", "demo", "--version", result["requested_version"], str(path)
+        )
+        assert replay == {"citation_status": "verified", "citation": citation}
+
+
+def test_current_status_precedes_first_covering_candidate(
+    index: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def score(self: Reranker, question: str, passages: Sequence[str]) -> list[Relevance]:
+        # A tempting historical notice wins the model ranking in both snapshots.
+        return [
+            Relevance(9.0 if "still work" in p else 4.0 if "removed." in p else 0.0, False, False)
+            for p in passages
+        ]
+
+    monkeypatch.setattr(Reranker, "score", score)
+    policy = DEFAULT_POLICY.with_name("minilm-v3.json")
+    index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
+    repo = make_repo(tmp_path / "history")
+    path = repo / "changes.md"
+    old = (
+        "The `proxies` argument is now deprecated. It will still work, "
+        "but it will be removed in the future."
+    )
+    new = "The deprecated `proxies` argument has now been removed."
+    path.write_text(f"## 0.26.0\n\n* {old}\n")
+    _add_snapshot(index, repo, "0.27.2")
+    path.write_text(f"## 0.28.0\n\n* {new}\n\n" + path.read_text())
+    _add_snapshot(index, repo, "0.28.1")
+    for question in (
+        "Is the deprecated `proxies` argument still usable?",
+        "Is the `proxies` argument still supported?",
+        "Is the deprecated `proxies` argument still usable or has it been removed?",
+    ):
+        trace = index.run(
+            "query", "demo", question, "--version", "0.28.1", "--diagnostic-candidates"
+        )
+        assert old in trace["diagnostic_candidates"][0]["occurrences"][0]["quote"]
+        assert trace["evidence"][0]["reranker"]["rank"] == 2
+        for version, text in (("0.27.2", old), ("0.28.1", new)):
+            result = index.ask(question, version)
+            assert result["claims"] == [{"citation_id": "S1", "text": text}]
+            assert result["verdict"] == "SUFFICIENT_EVIDENCE"
+            assert text in result["citations"]["S1"]["quote"]
+            _replay_answer(index, result)
+    assert not index.calls
+
+
+def test_unselected_release_headings_must_also_replay(index: Fixture, tmp_path: Path) -> None:
+    policy = DEFAULT_POLICY.with_name("minilm-v3.json")
+    index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
+    repo = make_repo(tmp_path / "history")
+    (repo / "changes.md").write_text(
+        "## 2.0\n\nThe deprecated `cache_dirs` option was removed.\n\n"
+        "## 1.0\n\nThe `cache_dirs` option still works.\n"
+    )
+    _add_snapshot(index, repo, "3")
+    # A consistent but forged heading could otherwise change which entry wins.
+    with connection(index.config.with_name("ask.sqlite"), "rw") as db:
+        db.execute("UPDATE headings SET title='1.1' WHERE title='1.0'")
+        db.execute("UPDATE occurrences SET heading_text=replace(heading_text,'1.0','1.1')")
+        db.execute("UPDATE occurrence_fts SET heading_text=replace(heading_text,'1.0','1.1')")
+    result = index.ask("Is the `cache_dirs` option still available?", "3", code=1)
+    assert result["verdict"] == "RETRIEVAL_UNAVAILABLE"
+    assert result["diagnostics"][0]["code"] == "PROVENANCE_INVALID"
+    assert "indexed headings differ" in result["diagnostics"][0]["message"]
+    assert not result["claims"] and not result["citations"] and not index.calls
+
+
+@pytest.mark.parametrize("sep", [" ", "\n", "\n\n"])
+def test_lifecycle_exception_survives_paragraphs(index: Fixture, tmp_path: Path, sep: str) -> None:
+    policy = DEFAULT_POLICY.with_name("minilm-v3.json")
+    index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
+    repo = make_repo(tmp_path / "exceptions")
+    fact = "The deprecated `cache_dirs` option was removed."
+    exception = "It is still available in compatibility mode."
+    (repo / "guide.md").write_text(fact + sep + exception + "\n")
+    _add_snapshot(index, repo, "3")
+    result = index.ask(
+        "Is the deprecated `cache_dirs` option still available or was it removed?", "3"
+    )
+    assert result["verdict"] == "SUFFICIENT_EVIDENCE"
+    assert result["claims"] == [{"citation_id": "S1", "text": fact + " " + exception}]
+    assert not index.calls
+    _replay_answer(index, result)
+
+
+def test_rationale_coverage_after_deduplication(index: Fixture, tmp_path: Path) -> None:
+    why = "Why is the default request timeout 30 seconds"
+    unanswered = index.ask(why + "?")
+    assert unanswered["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert unanswered["unsupported"] == [why]
+    assert not unanswered["claims"] and not unanswered["citations"] and not index.calls
+    question = f"{QUESTION} {why}?"
+    partial = index.ask(question)
+    assert partial["verdict"] == "PARTIAL_EVIDENCE"
+    assert partial["unsupported"] == [why]
+    assert partial["claims"] == [
+        {"citation_id": "S1", "text": "The default request timeout is 30 seconds."}
+    ]
+    assert index.calls[-1].questions == (QUESTION[:-1],)
+    _replay_answer(index, partial)
+
+    repo = make_repo(tmp_path / "reason")
+    source = "The default request timeout is 30 seconds because longer waits block the worker."
+    (repo / "guide.md").write_text(source + "\n")
+    _add_snapshot(index, repo, "3")
+    for q in (question, why + "?"):
+        full = index.ask(q, "3")
+        assert full["verdict"] == "SUFFICIENT_EVIDENCE" and not full["unsupported"]
+        assert full["claims"] == [{"citation_id": "S1", "text": source}]
+        _replay_answer(index, full)

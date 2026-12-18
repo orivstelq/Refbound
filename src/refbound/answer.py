@@ -14,13 +14,13 @@ from refbound.generator import (
     generate,
 )
 from refbound.grounding import Claim as Claim
-from refbound.grounding import grounded_claim, lifecycle_answers
+from refbound.grounding import grounded_claim, lifecycle_answers, missing_rationale
 from refbound.inputs import InputError, RefboundError
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings, reranking_runtime
 from refbound.resolution import Diagnostic, resolve_version
 from refbound.retrieval import QueryResult, TrustRun
-from refbound.signals import warnings
+from refbound.signals import facets, warnings
 from refbound.store import Binding, Citation, verify_citation
 
 
@@ -180,7 +180,11 @@ def ask_index(
     except (RefboundError, OSError, sqlite3.Error, UnicodeError) as error:
         return answer.failure("RETRIEVAL_UNAVAILABLE", "PROVENANCE_INVALID", str(error))
     answers = lifecycle_answers(signals.supported_facets, sources)
-    remaining = tuple(f for f in signals.supported_facets if f not in answers)
+    remaining = tuple(
+        f
+        for f in signals.supported_facets
+        if f not in answers and not missing_rationale(f, sources)
+    )
     if remaining and generator is None:
         return answer.failure(
             "GENERATION_UNAVAILABLE",
@@ -202,19 +206,30 @@ def ask_index(
         return answer.failure(
             "GENERATION_UNAVAILABLE", "INVALID_GENERATION", "invalid or uncited model output"
         )
-    claims = tuple(dict.fromkeys(c for f in signals.supported_facets if (c := answers[f])))
-    rejected = tuple(f for f in signals.supported_facets if answers[f] is None)
-    if rejected:
+    # Deduplicate the actual output, retaining the facets each surviving
+    # excerpt independently answered. Retrieval coverage is only an upper bound.
+    coverage: dict[Claim, set[str]] = {}
+    for facet in signals.supported_facets:
+        if claim := answers.get(facet):
+            coverage.setdefault(claim, set()).add(facet)
+    claims = tuple(coverage)
+    covered = {part for parts in coverage.values() for part in parts}
+    unsupported = tuple(f for f in facets(question) if f not in covered)
+    verdict = "SUFFICIENT_EVIDENCE"
+    if unsupported:
+        verdict = "PARTIAL_EVIDENCE" if claims else "INSUFFICIENT_EVIDENCE"
+    if covered != set(signals.supported_facets):
         answer = answer.failure(
-            "PARTIAL_EVIDENCE" if claims else "INSUFFICIENT_EVIDENCE",
+            verdict,
             "UNSUPPORTED_ANSWER",
             "no directly responsive excerpt for one or more question facets",
         )
     return replace(
         answer,
+        verdict=verdict,
         claims=claims,
         citations={claim.citation_id: sources[claim.citation_id] for claim in claims},
-        unsupported=signals.missing_requirements + rejected,
+        unsupported=unsupported,
     )
 
 

@@ -90,6 +90,8 @@ uv run --locked --offline python -c \
 
 Replay checks the version and original quote. Read the passage to judge whether it supports the generated claim. [Index your own snapshot, configure limits and interpret JSON](docs/ask.md)
 
+For questions about deprecated or removed options, [enable the experimental MiniLM v3 policy](docs/ask.md#use-your-own-snapshot). It checks release order before selecting a notice. Earlier policies can return a stale deprecation entry from the same snapshot.
+
 ## Exact-version evidence query
 
 Once the HTTPX index and pinned model files are prepared, run a hybrid query against one version. The query runs locally on CPU. `provision-model embedding` can download and verify the pinned embedding model. Refbound's Xenova downloader is disabled. If you are entitled to use the pinned reranker artifacts, provide them locally as described in the [model setup and attribution](THIRD_PARTY_NOTICES.md#models-and-tokenizer-artifacts). Refbound verifies their sizes and SHA-256 digests and fails closed if any file is missing or differs.

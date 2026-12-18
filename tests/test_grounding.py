@@ -113,3 +113,36 @@ def test_do_not_assemble_an_answer_from_disconnected_mentions() -> None:
     assert (
         grounded_claim("What is the default request timeout", claims, {"S1": passage(text)}) is None
     )
+
+
+@pytest.mark.parametrize("sep", [" ", "\n", "\n\n", "\r\n\r\n"])
+def test_continuation_cannot_turn_a_conflict_into_a_removal(sep: str) -> None:
+    for after in ["It still works.", "This only applies to local clients."]:
+        source = passage(NEW + sep + after)
+        assert lifecycle_answers((STATUS,), {"S1": source}) == {STATUS: None}
+
+
+def test_unrelated_reason_does_not_explain_the_requested_value() -> None:
+    question = "Why is the default request timeout 30 seconds"
+    value = "The default request timeout is 30 seconds."
+    proposed = (Claim(value, "S1"),)
+    for text in (
+        value,
+        value + " The cache is disabled because it uses too much memory.",
+        value + " The cache is disabled. This is because the disk is full.",
+    ):
+        assert grounded_claim(question, proposed, {"S1": passage(text)}) is None
+    text = value + " This is because a slow request can hold up the queue."
+    assert grounded_claim(question, proposed, {"S1": passage(text)}) == Claim(text, "S1")
+
+
+def test_a_removed_keyword_blocks_its_historical_shortcut() -> None:
+    q = "Is the `app=...` shortcut deprecated"
+    prior = "The `app=...` shortcut has been deprecated."
+    sources = {
+        "S1": passage(prior, "1.9"),
+        "S2": passage(REMOVED.replace("`app`", "`apps`"), "2.0"),
+    }
+    assert lifecycle_answers((q,), sources) == {q: Claim(prior, "S1")}
+    sources["S2"] = passage(REMOVED, "2.0")
+    assert lifecycle_answers((q,), sources) == {q: None}

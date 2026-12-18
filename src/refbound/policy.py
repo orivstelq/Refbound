@@ -8,7 +8,8 @@ from hashlib import sha256
 from pathlib import Path
 
 from refbound.inputs import RefboundError
-from refbound.polarity import scoped_polarity
+from refbound.lifecycle import current_status, status_question
+from refbound.polarity import _facet, scoped_polarity
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings, reranker_fingerprint
 from refbound.resolution import Diagnostic
@@ -20,6 +21,7 @@ RULES = (
     "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1"
 )
 SCOPED_RULES = RULES + "; scoped-polarity-v1"
+LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v1"
 DEFAULT_POLICY = Path(__file__).with_name("policies") / "m3-v1.json"
 
 
@@ -98,7 +100,7 @@ def load_policy(path: Path) -> Calibration:
             type(policy.policy_schema_version) is not int
             or policy.policy_schema_version != POLICY_SCHEMA
             or policy.feature_version != FEATURE_VERSION
-            or policy.decision_rules not in (RULES, SCOPED_RULES)
+            or policy.decision_rules not in (RULES, SCOPED_RULES, LIFECYCLE_RULES)
             or not all(
                 isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
                 for value in (
@@ -183,20 +185,30 @@ def decide(
     limit: int,
     *,
     scoped_sources: dict[str, Citation] | None = None,
+    resolve_lifecycle: bool = False,
 ) -> Decision:
     top = rows[0].relevance.score if rows else None
     margin = top - rows[1].relevance.score if top is not None and len(rows) > 1 else None
     query_truncated = embedding_truncated or any(row.relevance.query_truncated for row in rows)
-    passing = [
+    eligible = [
         row
         for row in rows
-        if row.relevance.score >= thresholds.score
-        and not row.warnings
-        and not row.relevance.passage_truncated
-        and row.explicit_symbol_present
+        if not row.warnings and not row.relevance.passage_truncated and row.explicit_symbol_present
     ]
+    passing = [row for row in eligible if row.relevance.score >= thresholds.score]
     if scoped_sources is not None:
         passing = scoped_polarity(passing, facets, scoped_sources)
+        if resolve_lifecycle:
+            # Decide applicability before the first covering row wins. A newer
+            # notice below the score floor can veto stale advice, never qualify.
+            history = {r.candidate_id: scoped_sources[r.candidate_id] for r in eligible}
+            for index, facet in enumerate(facets):
+                if status := status_question(facet):
+                    match = current_status(status, history)
+                    selected = match[0] if match else None
+                    passing = [
+                        _facet(row, index, float(row.candidate_id == selected)) for row in passing
+                    ]
     conflicts = {
         index
         for row in passing

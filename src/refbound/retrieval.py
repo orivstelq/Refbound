@@ -11,7 +11,9 @@ from typing import Literal
 from refbound.database import BASE_SCHEMA_VERSION, connection, schema_version, transaction
 from refbound.embeddings import REPRESENTATION, Embedded
 from refbound.inputs import InputError, Limits, RefboundError
+from refbound.lifecycle import status_question
 from refbound.policy import (
+    LIFECYCLE_RULES,
     SCOPED_RULES,
     Calibration,
     DecisionSignals,
@@ -381,10 +383,16 @@ def query(
             fused = weighted_rrf(channels, settings.weights(), settings.rrf_k)
             results = []
             pool_size = trust.settings.candidate_limit if trust is not None else cap
+            check_history = trust is not None and any(status_question(f) for f in facets(question))
             for rank, item in enumerate(fused[:pool_size], start=1):
                 try:
                     count, sources = citations(
-                        db, scope, item.chunk, settings.occurrence_limit, item.preferred_occurrence
+                        db,
+                        scope,
+                        item.chunk,
+                        settings.occurrence_limit,
+                        item.preferred_occurrence,
+                        verify_headings=check_history,
                     )
                 except (RefboundError, UnicodeError) as error:
                     raise RetrievalError("PROVENANCE_INVALID", str(error)) from error
@@ -502,9 +510,10 @@ def _trust_result(
         limit,
         scoped_sources=(
             {item.candidate_id: item.occurrences[0] for item in reranked}
-            if policy.decision_rules == SCOPED_RULES
+            if policy.decision_rules in (SCOPED_RULES, LIFECYCLE_RULES)
             else None
         ),
+        resolve_lifecycle=policy.decision_rules == LIFECYCLE_RULES,
     )
     accepted_items = (item for item in reranked if item.candidate_id in decision.accepted)
     accepted = tuple(

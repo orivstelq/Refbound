@@ -3,23 +3,20 @@
 import re
 from dataclasses import dataclass
 
-from packaging.version import Version
-
 from refbound.generator import GenerationInput, examples
-from refbound.polarity import _CHOICE, _CONDITION, _RELEASE, _status_evidence
+from refbound.lifecycle import blocks, current_status, in_scope, status_question
+from refbound.polarity import _CONDITION
 from refbound.ranking import query_symbols, symbol_score
 from refbound.signals import _NEGATION, _terms, warnings
 from refbound.store import Citation
 
-_STATUS = re.compile(
-    r"(?:is|was|has) (?:the )?(?:deprecated )?(?P<name>`[\w.-]+(?:=\.\.\.)?`)"
-    r"(?: argument| option| parameter| flag| shortcut)? (?:been |still )?"
-    r"(?P<state>deprecated|removed|supported|usable|available|working)",
+_PROCEDURE = re.compile(r"how (?:do (?:i|you)|can (?:i|you)|to) (\w+)\b", re.I)
+_SENTENCES = re.compile(r"(?<=\.) +(?=[A-Z])")
+_WHY = re.compile(r"^(?:why|what is the (?:reason|rationale) for)\b\s*", re.I)
+_CAUSE = re.compile(
+    r"\b(?:because|due to|so that|in order to|to (?:prevent|avoid|ensure|reduce|allow))\s+",
     re.I,
 )
-_PROCEDURE = re.compile(r"how (?:do (?:i|you)|can (?:i|you)|to) (\w+)\b", re.I)
-_BLOCK = re.compile(r"\n(?:[ \t]*\n|(?=[-*] ))")
-_SENTENCES = re.compile(r"(?<=\.) +(?=[A-Z])")
 
 
 @dataclass(frozen=True)
@@ -32,74 +29,15 @@ def _safe(text: str) -> bool:
     return 0 < len(text) <= 500 and text.replace("\n", " ").isprintable() and not warnings(text)
 
 
-def _blocks(text: str) -> list[str]:
-    return [" ".join(b.split()).removeprefix("* ").removeprefix("- ") for b in _BLOCK.split(text)]
-
-
-def _in_scope(source: Citation) -> bool:
-    """A later or unrecognized release heading cannot establish a current fact."""
-    if source.reference is None:
-        return False
-    for heading in source.headings:
-        if _CONDITION.search(heading.title) or re.search(
-            r"\b(?:unreleased|upcoming|future)\b", heading.title, re.I
-        ):
-            return False
-        title = re.sub(r"^(?:version|release)\s+", "", heading.title, flags=re.I)
-        if re.fullmatch(r"v?[0-9]{1,8}", title):
-            title += ".0"
-        release = _RELEASE.fullmatch(title)
-        if not release and re.match(r"v?\d+\.", title):
-            return False
-        if release and Version(release[1]) > Version(source.reference.version):
-            return False
-    return True
-
-
-def _status_claim(name: str, deprecation: bool, sources: dict[str, Citation]) -> Claim | None:
-    # Use the policy's exact-subject and ordered-transition rules for usability vs
-    # removal. Deprecation is a separate question, never proof of either state.
-    states = _status_evidence(list(sources.values()), name)
-    choices = []
-    for i, (key, source) in enumerate(sources.items()):
-        if name not in source.quote or (not deprecation and i not in states):
-            continue
-        if not _in_scope(source) or "```" in source.quote:
-            return None
-        paragraphs = _blocks(source.quote)
-        blocks = [b for b in paragraphs if name in b]
-        if len(blocks) != 1 or not _safe(blocks[0]):
-            return None
-        text = blocks[0]
-        # A conditional introduction can govern several subsequent bullets.
-        before = paragraphs[: paragraphs.index(text)]
-        if any(p.rstrip("*").endswith(":") and _CONDITION.search(p) for p in before):
-            return None
-        # An inline version range requires its own interpretation. Do not
-        # project a time-limited statement onto the enclosing release.
-        if re.search(r"\bv?\d+\.\d+", text):
-            return None
-        if deprecation and not re.match(
-            rf"(?:The )?{re.escape(name)}(?: argument| option| parameter| flag| shortcut)? "
-            r"(?:has been|was|is) (?:now )?deprecated\b",
-            text,
-        ):
-            return None
-        choices.append(Claim(text, key))
-    return choices[0] if len(choices) == 1 else None
-
-
 def lifecycle_answers(
     facets: tuple[str, ...], sources: dict[str, Citation]
 ) -> dict[str, Claim | None]:
     """Reserve explicit status questions, including unresolved ones, from free text."""
-    answers = {}
+    answers: dict[str, Claim | None] = {}
     for facet in facets:
-        if choice := _CHOICE.fullmatch(facet):
-            answers[facet] = _status_claim(choice["name"], False, sources)
-        elif status := _STATUS.fullmatch(facet):
-            deprecated = status["state"].casefold() == "deprecated"
-            answers[facet] = _status_claim(status["name"], deprecated, sources)
+        if status := status_question(facet):
+            result = current_status(status, sources)
+            answers[facet] = Claim(result[1], result[0]) if result else None
     return answers
 
 
@@ -114,6 +52,25 @@ def _responsive(facet: str, text: str, package: str) -> bool:
     )
 
 
+def _answers_prose(facet: str, block: str, package: str) -> bool:
+    sentences = _SENTENCES.split(block)
+    if why := _WHY.match(facet):
+        # The cause must explain the requested fact. A reason for an adjacent
+        # fact in the same citation cannot supply the missing rationale.
+        subject = facet[why.end() :]
+        for i, sentence in enumerate(sentences):
+            cause = _CAUSE.search(sentence)
+            if not cause or not _terms(sentence[cause.end() :]):
+                continue
+            assertion = sentence[: cause.start()].strip()
+            if i and assertion.casefold() in {"this is", "that is", "this", "it is"}:
+                assertion = sentences[i - 1]
+            if _responsive(subject, assertion, package):
+                return True
+        return False
+    return any(_responsive(facet, sentence, package) for sentence in sentences)
+
+
 def _action(verb: str, label: str) -> bool:
     # "Set" is a retrieval stop word. An affirmative instruction for the
     # requested action must introduce the code, even for a verbatim selection.
@@ -125,7 +82,7 @@ def _action(verb: str, label: str) -> bool:
 
 
 def _excerpts(facet: str, source: Citation) -> list[str]:
-    if not _in_scope(source):
+    if not in_scope(source):
         return []
     assert source.reference is not None
     package = source.reference.package
@@ -136,7 +93,8 @@ def _excerpts(facet: str, source: Citation) -> list[str]:
         for option in choices:
             if _CONDITION.search(option.context) or _NEGATION.search(option.context):
                 continue
-            label = _blocks(option.context)[-1]
+            labels = blocks(option.context)
+            label = labels[-1] if labels else ""
             if _action(procedure[1], label) and _responsive(facet, label, package):
                 found.append(option.code)
             elif all("  #" in line and not line[0].isspace() for line in option.code.splitlines()):
@@ -148,7 +106,7 @@ def _excerpts(facet: str, source: Citation) -> list[str]:
         return found
 
     # Do not lift a sentence from inside a code block or cut off a qualification.
-    for block in _blocks(source.quote.partition("```")[0]):
+    for block in blocks(source.quote.partition("```")[0]):
         if procedure and not _CONDITION.search(block):
             # A paragraph can give separate instructions for opposite actions.
             for sentence in _SENTENCES.split(block):
@@ -163,11 +121,15 @@ def _excerpts(facet: str, source: Citation) -> list[str]:
                 # Omit an unfinished introduction to a following example.
                 statement, end, _ = block.rpartition(". ")
                 block = statement + end.rstrip()
-            if block.endswith(".") and any(
-                _responsive(facet, sentence, package) for sentence in _SENTENCES.split(block)
-            ):
+            if block.endswith(".") and _answers_prose(facet, block, package):
                 found.append(block)
     return found
+
+
+def missing_rationale(facet: str, sources: dict[str, Citation]) -> bool:
+    return bool(_WHY.match(facet)) and not any(
+        _excerpts(facet, source) for source in sources.values()
+    )
 
 
 def grounded_claim(

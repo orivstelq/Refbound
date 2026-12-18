@@ -35,6 +35,13 @@ refbound --config ask.toml ask lantern 'What is the default request timeout?' --
 
 Repeat ingestion and vector building for each additional version. `doctor` checks the selected model directories and policy. An API snapshot diagnostic concerns static comparison only. Missing vector coverage or incompatible models prevent answering. Refbound never switches versions, retrieval profiles or model providers automatically.
 
+For lifecycle questions, opt in to [MiniLM v3](lifecycle-review.md) by adding this section to the TOML above. Replace the checkout path with your own. Keep the `minilm-v1` reranker profile and the existing index. Without this override, the older policy can select a historical deprecation even when a later entry records removal.
+
+```toml
+[evidence]
+policy = "/absolute/path/to/refbound/src/refbound/policies/minilm-v3.json"
+```
+
 ## Output and replay
 
 Terminal output lists claims with source IDs, then repository, commit, source location and a short excerpt for each cited passage. Uncovered question parts come last. Use separate questions or a semicolon to make multiple parts explicit. Facet recognition uses the same lexical rules as `query`. It can miss implicit requests.
@@ -67,7 +74,9 @@ Invalid arguments or configuration exit 2 with a diagnostic on stderr. Without `
 
 The hybrid path restricts ranking to the resolved snapshot. The reranker and policy choose at most eight passages, one verified occurrence per accepted chunk. The answer path replays the exact reranked reference against the requested binding. Diagnostic candidates and retrieval-only rankings have no route to the generator.
 
-For explicit status questions with a backtick-quoted identifier, Refbound can return the relevant paragraph or list item directly. For example, asking whether a deprecated argument still works or was removed requires an explicit statement about that argument. Deprecation by itself establishes neither continued support nor removal. Ambiguous states, unresolved conditions and future release headings can prevent an answer. A direct answer has `generator: null` when no other facet needs generation.
+For explicit status questions, quote the exact identifier in backticks. MiniLM v3 checks ordinary questions such as “Is the deprecated `proxies` argument still usable?” and explicit alternatives before choosing passages. It orders applicable notices from the same history by release. Deprecation alone establishes neither continued support nor removal. A newer entry below the score floor can block a stale answer but cannot supply an answer. Refbound keeps a recognized compatibility exception with the statement it qualifies. Ambiguous states, unresolved conditions and future release headings can prevent an answer. A direct answer has `generator: null` when no other facet needs generation.
+
+The final verdict and `unsupported` list reflect the facets covered by the published claims. A value and a request for its rationale are separate questions. A passage that gives a timeout without explaining it can answer the value only. An explicit explanation such as “because longer waits block the worker” can support both facets in one claim. The checks recognize a limited set of causal phrases and can miss other wording.
 
 Only the remaining supported questions and verified passages go to the worker. Refbound checks each proposal against its own citation. It looks for a short statement covering the question terms and identifiers together, or an example introduced by the requested action. A unique responsive excerpt can replace an invented paraphrase or an incorrect example. Ordinary prose is taken from the source with whitespace normalized and list markers removed. If the check cannot select an excerpt, `UNSUPPORTED_ANSWER` identifies the reduced coverage. An invalid worker response still fails the entire request.
 
@@ -91,9 +100,11 @@ The [artifact manifest](../src/refbound/model_artifacts.py) pins repositories, r
 
 The [HTTPX development review](httpx-ask-review.md) records a separate eight-case CLI run, including false abstentions, failed generation attempts and manual support checks.
 
-The [follow-up polarity review](polarity-review.md) compares those same cases under the baseline and an opt-in candidate, plus four new questions. To try the candidate, keep the `minilm-v1` reranker and set `[evidence].policy` to the path of [minilm-v2.json](../src/refbound/policies/minilm-v2.json). Omitting this override keeps the baseline. The candidate still produced an unsupported claim about a removed argument.
+The [follow-up polarity review](polarity-review.md) compares those same cases under the baseline and [MiniLM v2](../src/refbound/policies/minilm-v2.json), plus four new questions. That run still produced an unsupported claim about a removed argument.
 
 The [answer review](answer-grounding.md) holds that candidate policy fixed and checks the three recorded failures, the twelve previous questions and five additional development cases.
+
+The [lifecycle review](lifecycle-review.md) compares the ordinary status and rationale probes with the previous answers and records the offline development rerun under MiniLM v3.
 
 Run `uv run --locked --offline python probes/ask_smoke.py .refbound-models/smoke-2` after provisioning, choosing a fresh work directory each time. The probe saves each JSON response and replays every citation through the CLI. On an 8 GB Apple M2 running macOS 27.3, Python 3.12.16 and uv 0.13.14, the following single-run timings include fresh process startup and model verification. The OS file cache was warm. Provisioning, indexing and independent replay time are excluded.
 
