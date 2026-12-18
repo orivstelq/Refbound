@@ -330,3 +330,93 @@ def test_ask_needs_an_exact_pin(index: Fixture) -> None:
     with pytest.raises(SystemExit) as error:
         main(["--config", str(index.config), "ask", "demo", QUESTION])
     assert error.value.code == 2 and not index.calls
+
+
+def test_procedure_selects_a_verified_example_and_replays_equality_pin(
+    index: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = make_repo(tmp_path / "examples")
+    source = (
+        "Enable automatic compression:\n\n```python\nclient.enable()\n```\n\n"
+        "Disable automatic compression:\n\n```python\nclient.disable()\nclient.save()\n```\n"
+    )
+    (repo / "guide.md").write_bytes(source.replace("\n", "\r\n").encode())
+    oid = commit(repo, "examples")
+    index.run(
+        "ingest",
+        "--package",
+        "demo",
+        "--version",
+        "4",
+        "--repo",
+        str(repo),
+        "--repository",
+        "fixture/ask",
+        "--ref",
+        oid,
+    )
+    index.run("build-vectors", "demo", "--version", "4")
+    question = "How do I disable automatic compression? How many retries?"
+
+    def worker(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        assert command[-2:] == ["2", "192"]
+        raw = kwargs["input"].decode()
+        assert "retries" not in raw and raw.index("client.disable()") < raw.index("client.enable()")
+        return subprocess.CompletedProcess(
+            command, 0, stdout=b'{"claims":[{"citation_id":"S1","example":1}]}'
+        )
+
+    monkeypatch.setattr(answer, "generate", generate)
+    monkeypatch.setattr(subprocess, "run", worker)
+    result = index.ask(question, "==4.0")
+    assert result["verdict"] == "PARTIAL_EVIDENCE"
+    assert result["claims"] == [{"text": "client.disable()\nclient.save()", "citation_id": "S1"}]
+    assert result["unsupported"] == ["How many retries"]
+    citation = result["citations"]["S1"]
+    assert citation["quote"] == source.replace("\n", "\r\n")
+    assert citation["reference"]["commit"] == oid
+    path = tmp_path / "example.json"
+    path.write_text(json.dumps(citation))
+    replay = index.run("verify-citation", "demo", "--version", "==4.0", str(path))
+    assert replay["citation_status"] == "verified" and replay["citation"] == citation
+    index.run("verify-citation", "demo", "--version", ">=4", str(path), code=2)
+    index.run("verify-citation", "demo", "--version", "==2", str(path), code=1)
+    assert main(["--config", str(index.config), "ask", "demo", question, "--version", "4"]) == 0
+    output = index.capsys.readouterr().out
+    assert output.startswith("Python example [S1]\n    client.disable()\n    client.save()\n")
+
+
+def test_example_ids_are_bounded_and_cannot_supply_new_code() -> None:
+    passage = (
+        "Enable compression:\n```python\non()\n```\nDisable compression:\n```python\noff()\n```\n"
+    )
+    data = GenerationInput(("How do I enable compression",), {"S1": passage})
+    one = {"citation_id": "S1", "example": 1}
+    for rows in (
+        [one, one],
+        [{"example": 1}],
+        [dict(one, citation_id="S2")],
+        [dict(one, text="run()")],
+        [dict(one, example=True)],
+        [dict(one, example=0)],
+        [dict(one, example=3)],
+        [dict(one, example="1")],
+        [{"citation_id": "S1", "text": "run()"}],
+    ):
+        with pytest.raises(ValueError):
+            answer.parse_claims(json.dumps({"claims": rows}), data)
+    both = [1, 2]
+    for i, expected in zip(both, ["on()", "off()"], strict=True):
+        raw = json.dumps({"claims": [dict(one, example=i)]})
+        assert answer.parse_claims(raw, data) == (answer.Claim(expected, "S1"),)
+    # Other questions and passages with caveats stay in the ordinary text path.
+    for other in (
+        replace(data, questions=("How long is the wait",)),
+        replace(data, questions=("How do I enable compression", "How do I reset it")),
+        replace(data, passages={"S1": passage, "S2": passage}),
+        replace(data, passages={"S1": passage + "This requires a new client."}),
+        replace(data, passages={"S1": passage.replace("on()", "\x1b[2J")}),
+        replace(data, passages={"S1": passage * 5}),
+    ):
+        with pytest.raises(ValueError):
+            answer.parse_claims(json.dumps({"claims": [one]}), other)

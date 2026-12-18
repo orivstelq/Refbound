@@ -6,7 +6,13 @@ from pathlib import Path
 
 from refbound.application import decode_json, query_index
 from refbound.embeddings import ModelSettings, embedding_runtime
-from refbound.generator import MAX_OUTPUT_BYTES, GenerationInput, GeneratorSettings, generate
+from refbound.generator import (
+    MAX_OUTPUT_BYTES,
+    GenerationInput,
+    GeneratorSettings,
+    examples,
+    generate,
+)
 from refbound.inputs import InputError, RefboundError
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings, reranking_runtime
@@ -42,7 +48,7 @@ class Answer:
         return replace(self, verdict=verdict, diagnostics=(Diagnostic(code, message[:500]),))
 
 
-def parse_claims(raw: str, supplied: dict[str, str]) -> tuple[Claim, ...]:
+def parse_claims(raw: str, data: GenerationInput) -> tuple[Claim, ...]:
     """Reject the whole response on any invalid claim or out-of-band answer text."""
     if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_OUTPUT_BYTES:
         raise ValueError("invalid response size")
@@ -52,6 +58,23 @@ def parse_claims(raw: str, supplied: dict[str, str]) -> tuple[Claim, ...]:
     rows = value["claims"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 8:
         raise ValueError("expected one to eight claims")
+    supplied = data.passages
+    snippets = examples(data)
+    if snippets:
+        row = rows[0]
+        if (
+            len(rows) != 1
+            or not isinstance(row, dict)
+            or row.keys() != {"citation_id", "example"}
+            or row["citation_id"] != "S1"
+            or type(row["example"]) is not int
+            or not 1 <= row["example"] <= len(snippets)
+        ):
+            raise ValueError("invalid example or citation ID")
+        snippet = snippets[row["example"] - 1].code
+        if warnings(snippet):
+            raise ValueError("unsafe example")
+        return (Claim(snippet, "S1"),)
     result = []
     for row in rows:
         if not isinstance(row, dict) or row.keys() != {"text", "citation_id"}:
@@ -169,8 +192,9 @@ def ask_index(
     answer = replace(answer, generator=generator.model)
     passages = {key: source.quote for key, source in sources.items()}
     try:
-        raw = generate(model.root, generator, GenerationInput(signals.supported_facets, passages))
-        claims = parse_claims(raw, passages)
+        data = GenerationInput(signals.supported_facets, passages)
+        raw = generate(model.root, generator, data)
+        claims = parse_claims(raw, data)
     except TimeoutError:
         return answer.failure("GENERATION_UNAVAILABLE", "GENERATOR_TIMEOUT", "generation timed out")
     except (RefboundError, OSError) as error:
@@ -192,7 +216,13 @@ def _display(text: str) -> str:
 
 
 def render(answer: Answer) -> str:
-    lines = [f"{claim.text} [{claim.citation_id}]" for claim in answer.claims]
+    lines = []
+    for claim in answer.claims:
+        if "\n" in claim.text:
+            lines.append(f"Python example [{claim.citation_id}]")
+            lines.extend("    " + line for line in claim.text.splitlines())
+        else:
+            lines.append(f"{claim.text} [{claim.citation_id}]")
     if lines:
         lines.extend(("", "Sources"))
         for key, citation in answer.citations.items():

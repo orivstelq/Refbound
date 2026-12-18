@@ -34,6 +34,7 @@ from refbound.model_artifacts import MODELS, provision
 from refbound.policy import DEFAULT_POLICY
 from refbound.ranking import RetrievalSettings, symbol_score
 from refbound.reranker import RerankSettings, reranking_runtime
+from refbound.resolution import resolve_version
 from refbound.retrieval import TrustRun, query
 from refbound.store import ingest, inspect, list_versions
 
@@ -528,7 +529,11 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "verify-citation":
             try:
                 ref, quote, supplied = _citation_input(args.citation)
-                result = verify_index(db_path, args.package, args.version, ref, quote)
+                # Replay the same exact pin spellings as query, ask and MCP.
+                target = resolve_version(args.package, args.version, None).target
+                if target is None:
+                    raise InputError("provide a valid package name and an exact PEP 440 version")
+                result = verify_index(db_path, target.package, target.version, ref, quote)
                 verified = result["citation"]
                 for name, value in supplied.items():
                     # Compare JSON types, including booleans vs integers and arrays vs tuples.
