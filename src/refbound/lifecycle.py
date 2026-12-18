@@ -1,11 +1,13 @@
 """Resolve explicit lifecycle statements before a ranked prefix becomes evidence."""
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from typing import Literal
 
 from packaging.version import Version
 
-from refbound.polarity import _CHOICE, _CONDITION, _RELEASE, _status
+from refbound.markdown import inline_text, notice_blocks
+from refbound.polarity import _CHOICE, _CONDITION, statement_status
 from refbound.signals import warnings
 from refbound.store import Citation
 
@@ -20,12 +22,19 @@ _STATUS = re.compile(
 )
 _USE = re.compile(rf"can (?:i|we) (?:still )?use {_SUBJECT}", re.I)
 _BLOCK = re.compile(r"\n(?:[ \t]*\n|(?=[-*] ))")
-_CONTINUATION = re.compile(
-    r"^(?:it\b|this\b|that\b|however\b|but\b|except\b|unless\b|only\b|in .+ mode\b)", re.I
+_RELEASE_TITLE = re.compile(
+    r"(?:(?:[\w'’-]+ )*(?:in|for|as of) )?(?:(?:version|release) )?"
+    r"(?P<bracket>\[)?v?(?P<number>\d{1,8}(?:\.\d{1,8}){0,3})(?(bracket)\])"
+    r"(?: \((?![^)]*\d\.\d)[^)]+\)| - \d{4}-\d\d-\d\d)?",
+    re.I,
 )
+_VERSION_LIKE = re.compile(r"\d+\.\d+|\b(?:version|release|in|for) v?\d|^\[?v?\d", re.I)
+_UNRELEASED = re.compile(r"\b(?:unreleased|upcoming|future|planned|next release)\b", re.I)
 _EXCEPTION = re.compile(
-    r"(?P<base>.+ removed\.) It (?:is )?still (?:works?|available|usable|supported) "
-    r"(?:only )?(?:in [\w -]+ mode|(?:when|if) [^.]+)\.",
+    r"(?P<base>.+ removed\.) (?:It (?:is )?still (?:works?|available|usable|supported) "
+    r"(?:only )?(?:in [\w -]+ mode|(?:when|if) [^.]+)|"
+    r"[\w-]+ mode still (?:supports|allows) it|"
+    r"in [\w-]+ mode,? it (?:is )?still (?:works?|available|usable|supported))\.",
     re.I,
 )
 
@@ -58,50 +67,62 @@ def blocks(text: str) -> list[str]:
     return [" ".join(b.split()).removeprefix("* ").removeprefix("- ") for b in lines if b.strip()]
 
 
-def _releases(source: Citation) -> list[Version] | None:
-    """An undated page is distinct from a future or ambiguous release."""
+def release_context(source: Citation) -> Version | Literal["excluded", "ambiguous"] | None:
+    """Ignore known future notices. Unknown timing must veto conflicting advice."""
     if source.reference is None or source.citation_status != "verified":
-        return None
-    versions = []
+        return "ambiguous"
+    versions: set[Version] = set()
     for heading in source.headings:
-        if _CONDITION.search(heading.title) or re.search(
-            r"\b(?:unreleased|upcoming|future)\b", heading.title, re.I
-        ):
-            return None
-        title = re.sub(r"^(?:version|release)\s+", "", heading.title, flags=re.I)
-        if re.fullmatch(r"v?[0-9]{1,8}", title):
-            title += ".0"
-        if release := _RELEASE.fullmatch(title):
-            version = Version(release[1])
-            if version > Version(source.reference.version):
-                return None
-            versions.append(version)
-        elif re.match(r"v?\d+\.", title):
-            return None
-    return versions
+        title = inline_text(heading.title)
+        if title is None or _CONDITION.search(title):
+            return "ambiguous"
+        if _UNRELEASED.search(title):
+            return "excluded"
+        title = title.replace("`", "")
+        if release := _RELEASE_TITLE.fullmatch(title):
+            prefix = title[: release.start("number")]
+            if re.search(r"\d|\b(?:not|before|until|after|from)\b", prefix, re.I):
+                return "ambiguous"
+            versions.add(Version(release["number"]))
+        elif _VERSION_LIKE.search(title):
+            return "ambiguous"
+    if len(versions) > 1:
+        return "ambiguous"
+    if not versions:
+        return None
+    version = versions.pop()
+    return "excluded" if version > Version(source.reference.version) else version
 
 
 def in_scope(source: Citation) -> bool:
-    return _releases(source) is not None
+    return release_context(source) not in ("excluded", "ambiguous")
 
 
 def _notice(source: Citation, name: str) -> _Notice | None:
     if name not in source.quote:
         return None
-    paragraphs = blocks(source.quote)
+    release = release_context(source)
+    if release == "excluded":
+        return None
+    paragraphs = notice_blocks(source.quote)
+    if paragraphs is None:
+        return _Notice("", "ambiguous", None)
     mentions = [i for i, text in enumerate(paragraphs) if name in text]
     if not mentions:
         return None
     pos = mentions[0]
     text = paragraphs[pos]
-    # A paragraph break must not sever a qualification from its subject.
+    # Plain paragraphs already travel together. A list may put an exception
+    # in a separate item without repeating the identifier.
     for following in paragraphs[pos + 1 :]:
-        if not _CONTINUATION.match(following):
+        if not re.match(
+            r"(?:it|this|that|however|but|except|unless|only|(?:in )?\S+ mode)\b", following, re.I
+        ):
             break
         text += " " + following
-    state = _status(replace(source, quote=text), name)
+    state = statement_status(text, name)
     if exception := _EXCEPTION.fullmatch(text):
-        if _status(replace(source, quote=exception["base"]), name) == "removed":
+        if statement_status(exception["base"], name) == "removed":
             state = "conditional"
     if state is None and re.match(
         rf"(?:The )?{re.escape(name)}(?: argument| option| parameter| flag| shortcut)? "
@@ -111,12 +132,9 @@ def _notice(source: Citation, name: str) -> _Notice | None:
         state = "deprecated"
     if state is None:
         return None
-    releases = _releases(source)
     if (
         len(mentions) != 1
-        or releases is None
-        or len(releases) > 1
-        or "```" in source.quote
+        or release == "ambiguous"
         or len(text) > 500
         or not text.isprintable()
         or warnings(text)
@@ -124,7 +142,7 @@ def _notice(source: Citation, name: str) -> _Notice | None:
         or any(p.rstrip("*").endswith(":") and _CONDITION.search(p) for p in paragraphs[:pos])
     ):
         state = "ambiguous"
-    return _Notice(text, state, releases[0] if releases else None)
+    return _Notice(text, state, release if isinstance(release, Version) else None)
 
 
 def current_status(

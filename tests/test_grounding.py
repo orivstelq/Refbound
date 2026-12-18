@@ -1,9 +1,12 @@
 """Answer checks on synthetic accepted passages, separate from retrieval decisions."""
 
+from dataclasses import replace
+
 import pytest
 from test_polarity import NEW, OLD, passage
 
 from refbound.grounding import Claim, grounded_claim, lifecycle_answers
+from refbound.store import SourceHeading
 
 STATUS = "Is the deprecated `cache_dirs` option still available or was it removed"
 APP = "Is the deprecated `app` argument still supported or has it been removed"
@@ -146,3 +149,91 @@ def test_a_removed_keyword_blocks_its_historical_shortcut() -> None:
     assert lifecycle_answers((q,), sources) == {q: Claim(prior, "S1")}
     sources["S2"] = passage(REMOVED, "2.0")
     assert lifecycle_answers((q,), sources) == {q: None}
+
+
+@pytest.mark.parametrize("sep", [" ", "\n", "\n\n", "\r\n\r\n"])
+@pytest.mark.parametrize(
+    "formatted",
+    [
+        "Compatibility mode still supports it.",
+        "**Compatibility mode** still supports it.",
+        "[Compatibility mode](../guide.md) still supports it.",
+        "Compatibility mode [still **supports** it](https://example.org).",
+    ],
+)
+def test_mode_exception_keeps_its_subject(sep: str, formatted: str) -> None:
+    source = passage(NEW + sep + formatted)
+    expected = NEW + " Compatibility mode still supports it."
+    assert lifecycle_answers((STATUS,), {"S1": source}) == {STATUS: Claim(expected, "S1")}
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "**It still works.**",
+        "[This only applies to local clients.](guide.md)",
+        "The client also accepts another option. It still works in compatibility mode.",
+        "Compatibility mode still supports the replacement.",
+    ],
+)
+def test_unclear_exceptions_cannot_be_dropped(after: str) -> None:
+    for sep in (" ", "\n", "\n\n"):
+        source = passage(NEW + sep + after)
+        assert lifecycle_answers((STATUS,), {"S1": source}) == {STATUS: None}
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "1.9",
+        "2.1",
+        "Breaking changes in 1.9",
+        "Breaking changes in 2.1",
+        "Release notes for [2.1](release.md)",
+    ],
+)
+def test_applicable_release_can_supply_a_notice(title: str) -> None:
+    sources = {"S1": passage(NEW, title)}
+    assert lifecycle_answers((STATUS,), sources) == {STATUS: Claim(NEW, "S1")}
+
+
+@pytest.mark.parametrize(
+    "title", ["2.2", "Breaking changes in 2.2", "**Unreleased**", "Upcoming 3.0"]
+)
+def test_excluded_release_cannot_override_the_current_statement(title: str) -> None:
+    sources = {"S1": passage(NEW, title)}
+    assert lifecycle_answers((STATUS,), sources) == {STATUS: None}
+    sources["S2"] = passage(OLD, "2.1")
+    assert lifecycle_answers((STATUS,), sources) == {STATUS: Claim(OLD, "S2")}
+
+
+def test_ambiguous_release_order_must_block_an_answer() -> None:
+    for source in [
+        passage(NEW, "Breaking changes in 1.9 and 2.2"),
+        passage(NEW, "Migration from 2.0 to 2.1"),
+        replace(
+            passage(NEW),
+            headings=(SourceHeading("1.9", 1, 1), SourceHeading("2.0", 2, 2)),
+        ),
+    ]:
+        sources = {"S1": source, "S2": passage(OLD, "2.1")}
+        assert lifecycle_answers((STATUS,), sources) == {STATUS: None}
+
+
+@pytest.mark.parametrize(
+    "why",
+    [
+        "Why is the default request timeout 30 seconds",
+        "Explain why the default request timeout is 30 seconds",
+        "Give a reason for the default request timeout of 30 seconds",
+        "What is the rationale behind the default request timeout of 30 seconds",
+    ],
+)
+@pytest.mark.parametrize("join", [", and ", " while ", " but ", "; "])
+def test_rationale_must_attach_to_the_requested_proposition(why: str, join: str) -> None:
+    value = "The default request timeout is 30 seconds"
+    text = value + join + "logging is disabled because disk space is limited."
+    proposals = (Claim(value, "S1"),)
+    assert grounded_claim(why, proposals, {"S1": passage(text)}) is None
+    text = "Logging is disabled" + join + value.lower() + " because long waits block workers."
+    assert grounded_claim(why, proposals, {"S1": passage(text)}) == Claim(text, "S1")

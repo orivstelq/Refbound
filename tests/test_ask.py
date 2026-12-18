@@ -680,26 +680,83 @@ def test_unselected_release_headings_must_also_replay(index: Fixture, tmp_path: 
     assert not result["claims"] and not result["citations"] and not index.calls
 
 
+@pytest.mark.parametrize("heading", ["6.0", "Breaking changes in 6.0", "Unreleased"])
+def test_lifecycle_release_filter_precedes_selection(
+    index: Fixture, tmp_path: Path, heading: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = DEFAULT_POLICY.with_name("minilm-v3.json")
+    index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
+    repo = make_repo(tmp_path / "notices")
+    future = "The deprecated `cache_dirs` option was removed."
+    current = "The `cache_dirs` option still works."
+    path = repo / "guide.md"
+    path.write_text(f"## {heading}\n\n{future}\n")
+    _add_snapshot(index, repo, "5")
+    question = "Is the deprecated `cache_dirs` option still available or was it removed?"
+    abstention = index.ask(question, "5")
+    assert abstention["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert not abstention["citations"] and not abstention["claims"]
+
+    path.write_text(path.read_text() + f"\n## Changes in 5.1\n\n{current}\n")
+    _add_snapshot(index, repo, "5.1")
+    # The default stub ties the applicable statement with its heading. The
+    # strong but excluded removal cannot supply a passing margin for that tie.
+    tied = index.run("query", "demo", question, "--version", "5.1")
+    assert tied["decision_signals"]["score_margin"] == 0
+    assert tied["verdict"] == "INSUFFICIENT_EVIDENCE"
+
+    def score(self: Reranker, question: str, passages: Sequence[str]) -> list[Relevance]:
+        return [
+            Relevance(9.0 if future in p else 8.9 if current in p else 1.0, False, False)
+            for p in passages
+        ]
+
+    monkeypatch.setattr(Reranker, "score", score)
+    result = index.ask(question, "5.1")
+    assert result["claims"] == [{"citation_id": "S1", "text": current}]
+    assert result["citations"]["S1"]["headings"][-1]["title"] == "Changes in 5.1"
+    assert not index.calls
+    _replay_answer(index, result)
+
+
 @pytest.mark.parametrize("sep", [" ", "\n", "\n\n"])
-def test_lifecycle_exception_survives_paragraphs(index: Fixture, tmp_path: Path, sep: str) -> None:
+@pytest.mark.parametrize("style", ["{}", "**{}**", "[{}](guide.md#compatibility)"])
+def test_lifecycle_exception_survives_paragraphs(
+    index: Fixture, tmp_path: Path, sep: str, style: str
+) -> None:
     policy = DEFAULT_POLICY.with_name("minilm-v3.json")
     index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
     repo = make_repo(tmp_path / "exceptions")
     fact = "The deprecated `cache_dirs` option was removed."
     exception = "It is still available in compatibility mode."
-    (repo / "guide.md").write_text(fact + sep + exception + "\n")
+    original = fact + sep + style.format(exception) + "\n"
+    (repo / "guide.md").write_text(original)
     _add_snapshot(index, repo, "3")
     result = index.ask(
         "Is the deprecated `cache_dirs` option still available or was it removed?", "3"
     )
     assert result["verdict"] == "SUFFICIENT_EVIDENCE"
     assert result["claims"] == [{"citation_id": "S1", "text": fact + " " + exception}]
+    assert result["citations"]["S1"]["quote"] == original
+    assert result["citations"]["S1"]["end_byte"] == len(original.encode())
     assert not index.calls
     _replay_answer(index, result)
 
 
-def test_rationale_coverage_after_deduplication(index: Fixture, tmp_path: Path) -> None:
-    why = "Why is the default request timeout 30 seconds"
+@pytest.mark.parametrize("policy_name", ["minilm-v1.json", "minilm-v3.json"])
+@pytest.mark.parametrize(
+    "why",
+    [
+        "Why is the default request timeout 30 seconds",
+        "Explain why the default request timeout is 30 seconds",
+        "What is the reason for the default request timeout of 30 seconds",
+    ],
+)
+def test_rationale_coverage_after_deduplication(
+    index: Fixture, tmp_path: Path, policy_name: str, why: str
+) -> None:
+    policy = DEFAULT_POLICY.with_name(policy_name)
+    index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
     unanswered = index.ask(why + "?")
     assert unanswered["verdict"] == "INSUFFICIENT_EVIDENCE"
     assert unanswered["unsupported"] == [why]
@@ -715,11 +772,32 @@ def test_rationale_coverage_after_deduplication(index: Fixture, tmp_path: Path) 
     _replay_answer(index, partial)
 
     repo = make_repo(tmp_path / "reason")
+    unrelated = (
+        "The default request timeout is 30 seconds, and logging is disabled "
+        "because disk space is limited."
+    )
+    (repo / "guide.md").write_text(unrelated + "\n")
+    _add_snapshot(index, repo, "3")
+    index.calls.clear()
+    unanswered = index.ask(why + "?", "3")
+    assert unanswered["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert unanswered["unsupported"] == [why] and not index.calls
+    assert not unanswered["claims"] and not unanswered["citations"]
+    partial = index.ask(question, "3")
+    assert partial["verdict"] == "PARTIAL_EVIDENCE"
+    assert partial["unsupported"] == [why]
+    assert partial["claims"] == [
+        {"citation_id": "S1", "text": "The default request timeout is 30 seconds"}
+    ]
+    assert partial["citations"]["S1"]["quote"] == unrelated + "\n"
+    assert index.calls[-1].questions == (QUESTION[:-1],)
+    _replay_answer(index, partial)
+
     source = "The default request timeout is 30 seconds because longer waits block the worker."
     (repo / "guide.md").write_text(source + "\n")
-    _add_snapshot(index, repo, "3")
+    _add_snapshot(index, repo, "4")
     for q in (question, why + "?"):
-        full = index.ask(q, "3")
+        full = index.ask(q, "4")
         assert full["verdict"] == "SUFFICIENT_EVIDENCE" and not full["unsupported"]
         assert full["claims"] == [{"citation_id": "S1", "text": source}]
         _replay_answer(index, full)

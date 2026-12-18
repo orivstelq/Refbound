@@ -33,7 +33,11 @@ def passage(text: str, release: str = "", path: str = "notes.md") -> Citation:
 
 
 def decision(
-    question: str, *sources: Citation, candidate: bool = True, lifecycle: bool = False
+    question: str,
+    *sources: Citation,
+    candidate: bool = True,
+    lifecycle: bool = False,
+    scores: tuple[float, ...] = (),
 ) -> Decision:
     parts = facets(question)
     by_id = {str(i): s for i, s in enumerate(sources)}
@@ -44,7 +48,7 @@ def decision(
             question,
             None,
             source,
-            Relevance(9 - i, False, False),
+            Relevance(scores[i] if scores else 9 - i, False, False),
             frozenset({"dense", "bm25"}),
         )
         for i, (key, source) in enumerate(by_id.items())
@@ -151,7 +155,7 @@ def test_lifecycle_policy_has_a_distinct_opt_in_fingerprint() -> None:
     model = RerankSettings(profile="minilm-v1")
     v2 = configured_policy(DEFAULT_POLICY.with_name("minilm-v2.json"), settings, model)
     v3 = configured_policy(DEFAULT_POLICY.with_name("minilm-v3.json"), settings, model)
-    assert v3.fingerprint() == "351ada1a8c584471f05e30f09ebdba47c0ae36094cc9fb92bace4aec4a4fd8c6"
+    assert v3.fingerprint() == "6bb95e04a35ea5fd7f8ebacc5d5d1771f2c006c16dbb4529e9cc0b6d358dc619"
     assert replace(v3, decision_rules=v2.decision_rules) == v2
 
 
@@ -169,10 +173,11 @@ def test_lifecycle_before_selection_and_score_floor() -> None:
         assert decision(question, older, newer, lifecycle=True).accepted == ("1",)
         assert decision(question, newer, older, lifecycle=True).accepted == ("0",)
         assert decision(question, older, lifecycle=True).accepted == ("0",)
+        assert decision(question, older, passage(NEW, "2.2"), lifecycle=True).accepted == ("0",)
         for conflict in (
             passage(NEW),
             passage(NEW, "1.9"),
-            passage(NEW, "2.2"),
+            passage(NEW, "Changes from 1.9 to 2.2"),
             passage(NEW, "2.0", "other.md"),
         ):
             assert not decision(question, older, conflict, lifecycle=True).accepted
@@ -180,3 +185,27 @@ def test_lifecycle_before_selection_and_score_floor() -> None:
         # cannot be promoted to evidence by the chronological check.
         gap = [passage("Other subject.")] * 7
         assert not decision(question, older, *gap, newer, lifecycle=True).accepted
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["2.2", "Breaking changes in 2.2", "Changes in **2.2**", "Unreleased", "Upcoming 2.2"],
+)
+def test_future_notices_neither_supply_nor_displace_a_current_answer(heading: str) -> None:
+    excluded = passage(NEW, heading)
+    current = passage(OLD, "Breaking changes in 2.1")
+    assert not decision(STATUS, excluded, lifecycle=True).accepted
+    assert decision(STATUS, excluded, current, lifecycle=True).accepted == ("1",)
+    assert decision(STATUS, current, excluded, lifecycle=True).accepted == ("0",)
+
+
+def test_margin_applies_to_competing_in_scope_notices() -> None:
+    current = passage(OLD, "2.1")
+    future = passage(NEW, "Breaking changes in 2.2")
+    earlier = passage(OLD, "1.9")
+    result = decision(STATUS, future, current, earlier, lifecycle=True, scores=(9.5, 9.4, 7.4))
+    assert result.accepted == ("1",)
+    assert result.signals.top_score == 9.4 and result.signals.score_margin == 2.0
+    close = decision(STATUS, future, current, earlier, lifecycle=True, scores=(10, 9.4, 9.3))
+    assert not close.accepted and close.signals.score_margin == pytest.approx(0.1)
+    assert not decision(STATUS, future, current, lifecycle=True, scores=(8, 1.9)).accepted

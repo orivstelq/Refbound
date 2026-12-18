@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 from refbound.inputs import Limits, RefboundError
 
@@ -50,6 +51,51 @@ def line_offsets(raw: bytes) -> list[int]:
 
 def retrieval_text(raw: bytes) -> str:
     return _LINE_ENDING.sub(b"\n", raw).decode("utf-8").strip()
+
+
+def _visible_text(inline: Token) -> str | None:
+    """Read link labels and inline code without rendering HTML or following links."""
+    parts = []
+    for child in inline.children or ():
+        if child.type == "text":
+            parts.append(child.content)
+        elif child.type == "code_inline":
+            parts.append(f"`{child.content}`")
+        elif child.type in {"softbreak", "hardbreak"}:
+            parts.append(" ")
+        elif child.tag not in {"em", "strong", "a"}:
+            return None
+    return " ".join("".join(parts).split())
+
+
+def inline_text(title: str) -> str | None:
+    return _visible_text(MarkdownIt("commonmark").parseInline(title)[0])
+
+
+def notice_blocks(source: str) -> list[str] | None:
+    """Keep a notice's paragraphs together. A sibling list item starts a new notice.
+
+    This is a decision view only. The original Markdown and its maps remain
+    authoritative for the quote, digest and citation span.
+    """
+    blocks: list[str] = []
+    start = True
+    for token in MarkdownIt("commonmark").parse(source):
+        if token.type == "list_item_open":
+            start = True
+        elif token.type == "inline":
+            text = _visible_text(token)
+            if text is None:
+                return None
+            if start:
+                blocks.append(text)
+                start = False
+            else:
+                blocks[-1] += " " + text
+        elif token.tag not in {"p", "ul", "ol", "li"}:
+            # A fence, quote, heading or HTML block can change the scope.
+            return None
+    return blocks
 
 
 def parse_document(

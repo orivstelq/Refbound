@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from refbound.generator import GenerationInput, examples
 from refbound.lifecycle import blocks, current_status, in_scope, status_question
+from refbound.markdown import inline_text
 from refbound.polarity import _CONDITION
 from refbound.ranking import query_symbols, symbol_score
 from refbound.signals import _NEGATION, _terms, warnings
@@ -12,10 +13,13 @@ from refbound.store import Citation
 
 _PROCEDURE = re.compile(r"how (?:do (?:i|you)|can (?:i|you)|to) (\w+)\b", re.I)
 _SENTENCES = re.compile(r"(?<=\.) +(?=[A-Z])")
-_WHY = re.compile(r"^(?:why|what is the (?:reason|rationale) for)\b\s*", re.I)
+_RATIONALE = re.compile(r"\b(?:why|(?:reason|rationale)(?: (?:for|behind|why|that))?)\b", re.I)
 _CAUSE = re.compile(
     r"\b(?:because|due to|so that|in order to|to (?:prevent|avoid|ensure|reduce|allow))\s+",
     re.I,
+)
+_CLAUSE = re.compile(
+    r"[,;:!?]|\.\s+|\b(?:and|but|while|whereas|although|yet|which|however)\b", re.I
 )
 
 
@@ -53,22 +57,47 @@ def _responsive(facet: str, text: str, package: str) -> bool:
 
 
 def _answers_prose(facet: str, block: str, package: str) -> bool:
-    sentences = _SENTENCES.split(block)
-    if why := _WHY.match(facet):
-        # The cause must explain the requested fact. A reason for an adjacent
-        # fact in the same citation cannot supply the missing rationale.
-        subject = facet[why.end() :]
-        for i, sentence in enumerate(sentences):
-            cause = _CAUSE.search(sentence)
-            if not cause or not _terms(sentence[cause.end() :]):
-                continue
-            assertion = sentence[: cause.start()].strip()
-            if i and assertion.casefold() in {"this is", "that is", "this", "it is"}:
-                assertion = sentences[i - 1]
-            if _responsive(subject, assertion, package):
-                return True
+    why = _RATIONALE.search(facet)
+    if not why:
+        return any(_responsive(facet, sentence, package) for sentence in _SENTENCES.split(block))
+
+    # Test the proposition directly governed by the causal phrase. Neither
+    # another clause's subject nor a link destination supplies that subject.
+    text = inline_text(block)
+    if text is None:
         return False
-    return any(_responsive(facet, sentence, package) for sentence in sentences)
+    subject = facet[why.end() :].strip()
+    sentences = _SENTENCES.split(text)
+    for i, sentence in enumerate(sentences):
+        cause = _CAUSE.search(sentence)
+        if not cause or not _terms(sentence[cause.end() :]):
+            continue
+        assertion = sentence[: cause.start()].rstrip(" ,")
+        if i and assertion.casefold() in {"this is", "that is", "this", "it is"}:
+            assertion = sentences[i - 1]
+        clause = _CLAUSE.split(assertion)[-1].strip()
+        if bool(_NEGATION.search(clause)) != bool(_NEGATION.search(subject)):
+            continue
+        if _responsive(subject, clause, package):
+            return True
+    return False
+
+
+def _excerpt_text(facet: str, block: str, package: str) -> str:
+    # An independent explanation for another subject should not appear as
+    # the explanation for the requested value. Keep possible qualifications.
+    parts = re.split(r", and |; ", block, maxsplit=1, flags=re.I)
+    if len(parts) == 2 and not _CONDITION.search(block):
+        fact, other = parts
+        if (
+            _responsive(facet, fact, package)
+            and _CAUSE.search(other)
+            and re.match(r"(?:the )?[\w-]+ (?:is|are|was|were) ", other, re.I)
+            and not re.search(r"\b(?:it|this|that|they|these|those)\b", other, re.I)
+            and not _terms(facet).intersection(_terms(other))
+        ):
+            return fact
+    return block
 
 
 def _action(verb: str, label: str) -> bool:
@@ -122,12 +151,12 @@ def _excerpts(facet: str, source: Citation) -> list[str]:
                 statement, end, _ = block.rpartition(". ")
                 block = statement + end.rstrip()
             if block.endswith(".") and _answers_prose(facet, block, package):
-                found.append(block)
+                found.append(_excerpt_text(facet, block, package))
     return found
 
 
 def missing_rationale(facet: str, sources: dict[str, Citation]) -> bool:
-    return bool(_WHY.match(facet)) and not any(
+    return bool(_RATIONALE.search(facet)) and not any(
         _excerpts(facet, source) for source in sources.values()
     )
 

@@ -1,0 +1,55 @@
+# Markdown, release and rationale checks
+
+This follow-up starts at `181e14f`. The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) now uses `lifecycle-v2` and has fingerprint `6bb95e04a35ea5fd7f8ebacc5d5d1771f2c006c16dbb4529e9cc0b6d358dc619`. The score floor remains 2.0, minimum overlap 0.70 and margin floor 0.75. [Select the current policy file](ask.md#use-your-own-snapshot) with the same MiniLM reranker and index. A local copy of the older `lifecycle-v1` rules will fail the policy compatibility check. MiniLM v1 and v2 and the M3 policy files are unchanged.
+
+## What changed
+
+Before editing, I reproduced the three failures offline. All eight claims from twelve baseline requests passed citation replay. Replay checks the binding and bytes. Each of these failures involved interpretation of those bytes.
+
+* **Exception.** The question asked whether the deprecated `cache_dirs` option was still available or removed. The passage had “The deprecated `cache_dirs` option was removed.” followed by “**It is still available in compatibility mode.**” A space and a newline caused abstention. A blank line produced an unconditional removal. The new decision uses the visible link labels, emphasis contents and inline code from CommonMark. It keeps adjacent paragraphs together and emits both sentences. The citation retains the original delimiters, line breaks and byte range. A condition without a clear subject can still cause abstention.
+* **Release.** The same removal under “Breaking changes in 6.0” produced a current removal answer in snapshots 5 and 5.1. A bare “6.0” correctly prevented that answer. Both heading forms now use the same version comparison. Known future and unreleased entries are excluded before computing the score margin and ordering applicable notices. An unclear range or conflicting release headings prevent an answer.
+* **Rationale.** Both MiniLM v1 and v3 previously marked “What is the default request timeout? Explain why the default request timeout is 30 seconds.” complete on Lantern 2. Its only relevant passage gives the value. A second fixture states “The default request timeout is 30 seconds, and logging is disabled because disk space is limited.” The logging explanation also incorrectly satisfied a timeout question beginning with “Why”. The answer check now looks for the requested proposition in the clause that the reason explains. Both fixtures support the value alone. “The default request timeout is 30 seconds because longer waits block the worker.” supports both parts in one claim.
+
+The Markdown integration uses the existing locked markdown-it-py 4.3.0 parser. Context7 was unavailable in this session. I checked the installed `MarkdownIt.parse`, `parseInline` and `Token` definitions and inspected tokens for emphasized links, inline code, lists and paragraph breaks. No HTML rendering or link retrieval is required.
+
+## Offline results
+
+The CLI ran with networking denied on the development Mac. I used copies of the existing indexes for HTTPX and Lantern, temporary Git fixtures for the new passages and the provisioned embedding, MiniLM and SmolLM2 files. I checked every emitted citation with `verify-citation` and compared the package, version, commit, bytes and lines to Git.
+
+| Development requests | Complete | Partial | Insufficient | Unavailable | Replayed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original review and controls, 16 | 9 | 1 | 5 | 1 | 10/10 |
+| Follow-up reproductions, 12 | 4 | 3 | 5 | 0 | 7/7 |
+| Lantern smoke, 5 | 2 | 1 | 1 | 1 | 3/3 |
+| HTTPX matrix, 17 | 10 | 1 | 5 | 1 | 11/11 |
+| Extra release and formatting checks, 10 | 8 | 0 | 2 | 0 | 8/8 |
+| Extra rationale checks, 9 per policy | 4 | 4 | 10 | 0 | 8/8 |
+| Total | 37 | 10 | 28 | 3 | 47/47 |
+
+These are counts of requests across the named runs. Some questions occur in more than one run. The table excludes intermediate checks and repeats. There were no wrong-version citations, replay failures or operational errors in these runs. The separate fresh run of `probes/ask_smoke.py` also matched all five Lantern expectations and replayed three citations.
+
+**Coverage changes against the twelve follow-up reproductions.** Two bold variants improved from abstention to a complete answer. The blank-line variant and “Compatibility mode still supports it.” now include the exception. Six previously complete answers lost unsupported coverage. The two future removals and the logging-only rationale now abstain. The combined logging fixture and both Lantern “explain why” runs return the value with the rationale marked unsupported. The two bare future headings continue to abstain.
+
+No original review or smoke answer lost coverage. All 22 smoke responses matched the saved results apart from the policy fingerprint. The same four [score and margin limitations](lifecycle-review.md#offline-verification) remain. In the multipart `app` case, the removal also scored 1.81, below the 2.0 floor. The ordinary `proxies` question still uses the 0.26.0 continued-use notice for HTTPX 0.27.2 and the 0.28.0 removal for 0.28.1. Both the ordinary and either-or questions rejected cross-version replay.
+
+The additional checks covered past, current, unreleased and ambiguous release headings, an emphasized link, the HTTPX `proxies` deprecation question and four phrasings against a mixed changelog. The latter had a future removal under “Breaking changes in 14.0” and continued use under “Changes in 13.0”. At version 13, two questions initially had margins of 0.727 and 0.078 because the future entry still competed with the current one. With the release filter applied first, all four returned the current notice at line 7. Diagnostic ranks still show the original scores. A tie between applicable entries still prevents acceptance.
+
+The extra rationale runs included unanswered requests for reasons, mixed answers and an explicit explanation. The two policies returned identical text on the positive controls. The negative fixtures produced no rationale claims. These are development examples. The [independent review requirement](evaluation.md) still applies, and no held-out inference ran.
+
+## Reproduction
+
+The [CLI fixtures](../tests/test_ask.py) create temporary Git snapshots, build vectors with deterministic model substitutes and replay the resulting citations. The [grounding tests](../tests/test_grounding.py) cover ambiguous subjects, causal clauses and release headings. The [policy tests](../tests/test_polarity.py) check ordering, thresholds and opt-in selection.
+
+On macOS arm64 with Python 3.12.16 and uv 0.13.13, all 146 focused checks and 375 full-suite tests passed. The full suite took 77.83 seconds. Ruff lint and formatting and strict mypy passed. The offline wheel and source distribution checks used isolated environments with hash-locked dependencies. The installed wheel passed `probes/m6_package.py`. The Linux x86-64 CI job was not run on this Mac.
+
+```sh
+uv sync --locked --python 3.12.16
+uv lock --check
+uv run --locked --offline pytest -q tests/test_grounding.py tests/test_polarity.py tests/test_ask.py tests/test_citation_integrity.py
+uv run --locked --offline ruff check .
+uv run --locked --offline ruff format --check .
+uv run --locked --offline mypy --strict
+uv run --locked --offline pytest
+```
+
+For a real-model run, use the [Lantern walkthrough](../README.md#ask-a-question-and-replay-a-citation) and the [HTTPX snapshots and replay commands](httpx-ask-review.md#reproduction). Use the [earlier review probes](lifecycle-review.md#reproductions-and-results) and the cases above. For a custom fixture, put the text in `guide.md`, commit it and [index the snapshot](ask.md#use-your-own-snapshot) with the stated version. For each claim, run `verify-citation` on the entire citation object at the requested version and compare the quote to the Git blob at the recorded byte and line offsets.

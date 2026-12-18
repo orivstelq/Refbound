@@ -1,6 +1,6 @@
 # Lifecycle and answer completeness review
 
-The comparison starts at `546b1f3` with the opt-in MiniLM v2 policy. The [v3 candidate](../src/refbound/policies/minilm-v3.json) has fingerprint `351ada1a8c584471f05e30f09ebdba47c0ae36094cc9fb92bace4aec4a4fd8c6`. It changes the decision rules only. The score, overlap and margin thresholds remain 2.0, 0.70 and 0.75. The default, MiniLM v1 and MiniLM v2 policies remain available. [Enable v3 explicitly](ask.md#use-your-own-snapshot) to use the new evidence selection.
+The comparison starts at `546b1f3` with the opt-in MiniLM v2 policy. The original v3 candidate at `181e14f` had fingerprint `351ada1a8c584471f05e30f09ebdba47c0ae36094cc9fb92bace4aec4a4fd8c6`. It changed the decision rules only. The score, overlap and margin thresholds remained 2.0, 0.70 and 0.75. See the [follow-up evidence checks](evidence-checks.md) for the current rules and fingerprint.
 
 ## Reproductions and results
 

@@ -75,9 +75,15 @@ def _status(source: Citation, name: str) -> str | None:
     mentions = [" ".join(block.split()) for block in blocks if name in block]
     if not mentions:
         return None
-    line = mentions[0].lstrip(" -*")
+    if len(mentions) != 1:
+        return "ambiguous"
+    return statement_status(mentions[0].lstrip(" -*"), name)
+
+
+def statement_status(line: str, name: str) -> str | None:
+    """Classify a single statement with its qualifications still attached."""
     subject = rf"(?:The )?(?:deprecated )?{re.escape(name)}(?: argument| option| parameter| flag)? "
-    if len(mentions) != 1 or _CONDITION.search(line):
+    if _CONDITION.search(line):
         return "ambiguous"
     if (match := re.match(subject, line)) and line.count("`") == 2:
         predicate = line[match.end() :]

@@ -8,7 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from refbound.inputs import RefboundError
-from refbound.lifecycle import current_status, status_question
+from refbound.lifecycle import current_status, release_context, status_question
 from refbound.polarity import _facet, scoped_polarity
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings, reranker_fingerprint
@@ -21,7 +21,7 @@ RULES = (
     "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1"
 )
 SCOPED_RULES = RULES + "; scoped-polarity-v1"
-LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v1"
+LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v2"
 DEFAULT_POLICY = Path(__file__).with_name("policies") / "m3-v1.json"
 
 
@@ -187,9 +187,16 @@ def decide(
     scoped_sources: dict[str, Citation] | None = None,
     resolve_lifecycle: bool = False,
 ) -> Decision:
+    query_truncated = embedding_truncated or any(row.relevance.query_truncated for row in rows)
+    if resolve_lifecycle and scoped_sources is not None and any(map(status_question, facets)):
+        # A known future entry is outside the requested release. It must
+        # neither win nor set the margin between applicable candidates.
+        # Retain ambiguous entries so they can still block a stale answer.
+        rows = [
+            row for row in rows if release_context(scoped_sources[row.candidate_id]) != "excluded"
+        ]
     top = rows[0].relevance.score if rows else None
     margin = top - rows[1].relevance.score if top is not None and len(rows) > 1 else None
-    query_truncated = embedding_truncated or any(row.relevance.query_truncated for row in rows)
     eligible = [
         row
         for row in rows
