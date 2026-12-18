@@ -462,9 +462,20 @@ def structural_changes(name: str, before: Endpoint, after: Endpoint) -> tuple[Ch
 
 
 def compare(database: Path, package: str, old: str, new: str, symbol: str) -> Comparison:
-    name = import_name(symbol)
+    return compare_many(database, package, old, new, (symbol,))[0]
+
+
+def compare_many(
+    database: Path, package: str, old: str, new: str, symbols: tuple[str, ...]
+) -> list[Comparison]:
+    """Read all endpoints from one committed SQLite snapshot."""
+    names = [import_name(symbol) for symbol in symbols]
+    inventories: dict[Binding, ApiInventory | None] = {}
+    reports = []
     with connection(database) as db, transaction(db):
         version = schema_version(db)
-        before, after = (_endpoint(db, package, pin, name) for pin in (old, new))
-        changes = structural_changes(name, before, after)
-        return Comparison(1, version, package, name, before, after, changes)
+        for name in names:
+            before, after = (_endpoint(db, package, pin, name, inventories) for pin in (old, new))
+            changes = structural_changes(name, before, after)
+            reports.append(Comparison(1, version, package, name, before, after, changes))
+    return reports

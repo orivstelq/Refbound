@@ -21,6 +21,7 @@ from refbound.application import (
     query_index,
     verify_index,
 )
+from refbound.audit import MAX_SYMBOLS, audit_index
 from refbound.call_gate import check_calls
 from refbound.caller import MAX_CALLER_BYTES
 from refbound.database import connection, initialize, schema_version
@@ -217,6 +218,13 @@ def _parser() -> argparse.ArgumentParser:
     calls.add_argument("--from-commit")
     calls.add_argument("--to-commit")
     calls.add_argument("source", help="regular UTF-8 Python file or - for stdin")
+    audit = commands.add_parser("audit", help="review public symbols across two exact versions")
+    audit.add_argument("package")
+    audit.add_argument("from_version")
+    audit.add_argument("to_version")
+    audit.add_argument(
+        "symbols", nargs="+", metavar="SYMBOL", help=f"1 to {MAX_SYMBOLS} distinct public names"
+    )
     verify = commands.add_parser("verify-citation", help="verify one exported citation")
     verify.add_argument("package")
     verify.add_argument("--version", required=True)
@@ -422,6 +430,12 @@ def main(argv: list[str] | None = None) -> int:
                     settings=settings.api,
                 )
             )
+        elif args.command == "audit":
+            result = audit_index(
+                db_path, args.package, args.from_version, args.to_version, tuple(args.symbols)
+            )
+            if result["summary"]["invalid_symbols"]:
+                exit_code = 1
         elif args.command == "compare":
             report, result = compare_index(
                 db_path, args.package, args.from_version, args.to_version, args.symbol

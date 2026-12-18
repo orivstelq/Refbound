@@ -65,10 +65,14 @@ def compare_index(
     database: Path, package: str, old: str, new: str, symbol: str
 ) -> tuple[Comparison, dict[str, Any]]:
     report = compare(database, package, old, new, symbol)
+    return report, comparison_payload(report)
+
+
+def comparison_payload(report: Comparison) -> dict[str, Any]:
     result = asdict(report)
     result["from"] = result.pop("before")
     result["to"] = result.pop("after")
-    return report, result
+    return result
 
 
 def decode_json(text: str) -> Any:
