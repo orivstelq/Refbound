@@ -13,6 +13,8 @@ from refbound.generator import (
     examples,
     generate,
 )
+from refbound.grounding import Claim as Claim
+from refbound.grounding import grounded_claim, lifecycle_answers
 from refbound.inputs import InputError, RefboundError
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings, reranking_runtime
@@ -20,12 +22,6 @@ from refbound.resolution import Diagnostic, resolve_version
 from refbound.retrieval import QueryResult, TrustRun
 from refbound.signals import warnings
 from refbound.store import Binding, Citation, verify_citation
-
-
-@dataclass(frozen=True)
-class Claim:
-    text: str
-    citation_id: str
 
 
 @dataclass(frozen=True)
@@ -183,18 +179,21 @@ def ask_index(
         sources = _verified_sources(database, result)
     except (RefboundError, OSError, sqlite3.Error, UnicodeError) as error:
         return answer.failure("RETRIEVAL_UNAVAILABLE", "PROVENANCE_INVALID", str(error))
-    if generator is None:
+    answers = lifecycle_answers(signals.supported_facets, sources)
+    remaining = tuple(f for f in signals.supported_facets if f not in answers)
+    if remaining and generator is None:
         return answer.failure(
             "GENERATION_UNAVAILABLE",
             "GENERATOR_NOT_CONFIGURED",
             "configure [generator] in the local TOML file",
         )
-    answer = replace(answer, generator=generator.model)
-    passages = {key: source.quote for key, source in sources.items()}
     try:
-        data = GenerationInput(signals.supported_facets, passages)
-        raw = generate(model.root, generator, data)
-        claims = parse_claims(raw, data)
+        if remaining and generator is not None:
+            answer = replace(answer, generator=generator.model)
+            data = GenerationInput(remaining, {k: s.quote for k, s in sources.items()})
+            proposals = parse_claims(generate(model.root, generator, data), data)
+            for facet in remaining:
+                answers[facet] = grounded_claim(facet, proposals, sources)
     except TimeoutError:
         return answer.failure("GENERATION_UNAVAILABLE", "GENERATOR_TIMEOUT", "generation timed out")
     except (RefboundError, OSError) as error:
@@ -203,11 +202,19 @@ def ask_index(
         return answer.failure(
             "GENERATION_UNAVAILABLE", "INVALID_GENERATION", "invalid or uncited model output"
         )
+    claims = tuple(dict.fromkeys(c for f in signals.supported_facets if (c := answers[f])))
+    rejected = tuple(f for f in signals.supported_facets if answers[f] is None)
+    if rejected:
+        answer = answer.failure(
+            "PARTIAL_EVIDENCE" if claims else "INSUFFICIENT_EVIDENCE",
+            "UNSUPPORTED_ANSWER",
+            "no directly responsive excerpt for one or more question facets",
+        )
     return replace(
         answer,
         claims=claims,
         citations={claim.citation_id: sources[claim.citation_id] for claim in claims},
-        unsupported=signals.missing_requirements,
+        unsupported=signals.missing_requirements + rejected,
     )
 
 
@@ -233,6 +240,12 @@ def render(answer: Answer) -> str:
                 f"{_display(ref.source_path)}:{ref.start_line}-{ref.end_line}"
             )
             excerpt = _display(citation.quote).strip()
+            if len(excerpt) > 280:
+                # A release notice can be far below the start of its chunk.
+                claim = next(c for c in answer.claims if c.citation_id == key)
+                start = excerpt.find(_display(claim.text))
+                if start > 0 and start + len(claim.text) > 277:
+                    excerpt = "..." + excerpt[start:]
             lines.append("    " + (excerpt[:277] + "..." if len(excerpt) > 280 else excerpt))
     else:
         lines.append(answer.verdict.replace("_", " ").capitalize())

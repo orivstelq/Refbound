@@ -48,15 +48,15 @@ With `--json`, stdout contains one object with `response_schema_version` 1. Chec
 | `verdict`, `diagnostics` | Outcome and a list of objects with `code` and `message`. |
 | `claims` | Ordered list of objects with nonempty `text` and a single response-local `citation_id`, such as `S1`. Text can include line breaks in a Python example. This list is the answer. |
 | `citations` | Map from cited IDs to complete Markdown occurrence objects, including the verbatim `quote` and typed `reference`. IDs have no meaning outside this answer. |
-| `unsupported` | List of requested facets that failed the policy. Empty when all passed or support was never assessed. |
+| `unsupported` | Parts of the question that failed retrieval or answer checks. Empty when all passed or support was never assessed. |
 | `representation_fingerprint`, `reranker_fingerprint`, `policy_fingerprint` | Retrieval provenance, nullable when that step did not run. |
 | `generator` | Configured model name for a generation attempt, otherwise null. |
 
 | Verdict | Exit | Behavior |
 | --- | ---: | --- |
-| `SUFFICIENT_EVIDENCE` | 0 | All recognized facets passed the evidence policy. |
-| `PARTIAL_EVIDENCE` | 0 | Only the supported parts were sent for generation. Read `unsupported` for the rest. |
-| `INSUFFICIENT_EVIDENCE` | 0 | Abstention with no generation. |
+| `SUFFICIENT_EVIDENCE` | 0 | The answer covers all recognized facets. |
+| `PARTIAL_EVIDENCE` | 0 | The answer covers some facets. Read `unsupported` for the rest. |
+| `INSUFFICIENT_EVIDENCE` | 0 | No supported answer. Retrieval can abstain before generation. Answer checks can also reject all proposals. |
 | `VERSION_UNAVAILABLE`, `VERSION_AMBIGUOUS` | 0 | No exact indexed target. No generation. |
 | `RETRIEVAL_UNAVAILABLE` | 1 | Index, model, policy or provenance failure. No generation. |
 | `GENERATION_UNAVAILABLE` | 1 | Generator unconfigured, unavailable, timed out, over budget or returned invalid output. No claims or citations are published. |
@@ -65,17 +65,21 @@ Invalid arguments or configuration exit 2 with a diagnostic on stderr. Without `
 
 ## Boundaries
 
-The hybrid path restricts ranking to the resolved snapshot. The reranker and policy choose at most eight passages, one verified occurrence per accepted chunk. The answer path replays the exact reranked reference against the requested binding. Only the supported facets and content from those passages reach the generator. Diagnostic candidates and retrieval-only rankings have no route to the generator.
+The hybrid path restricts ranking to the resolved snapshot. The reranker and policy choose at most eight passages, one verified occurrence per accepted chunk. The answer path replays the exact reranked reference against the requested binding. Diagnostic candidates and retrieval-only rankings have no route to the generator.
+
+For explicit status questions with a backtick-quoted identifier, Refbound can return the relevant paragraph or list item directly. For example, asking whether a deprecated argument still works or was removed requires an explicit statement about that argument. Deprecation by itself establishes neither continued support nor removal. Ambiguous states, unresolved conditions and future release headings can prevent an answer. A direct answer has `generator: null` when no other facet needs generation.
+
+Only the remaining supported questions and verified passages go to the worker. Refbound checks each proposal against its own citation. It looks for a short statement covering the question terms and identifiers together, or an example introduced by the requested action. A unique responsive excerpt can replace an invented paraphrase or an incorrect example. Ordinary prose is taken from the source with whitespace normalized and list markers removed. If the check cannot select an excerpt, `UNSUPPORTED_ANSWER` identifies the reduced coverage. An invalid worker response still fails the entire request.
 
 The fixed ONNX worker receives its prompt on stdin. User data is JSON-encoded with role markers escaped. The prompt is limited to 24 KiB and 2,048 input tokens. The default timeout covers startup, artifact verification and inference. Choose 1 to 180 seconds and 1 to 384 new tokens. The parent terminates the worker on timeout. A budget overrun fails the request without truncating an answer.
 
 For prose the model completes a JSON prefix. Refbound accepts only a `claims` array with one to eight entries, each containing exactly `text` and `citation_id`. Each sentence must be printable, at most 500 characters and pass the existing content warning checks.
 
-For a single supported procedure beginning with “How do”, “How can” or “How to”, the same worker can select an example. This requires one accepted passage ending in a Python code block and up to eight short fenced Python examples. Refbound pairs each block with its introductory text and orders the choices by shared words with the question. The decoder scores only the permitted single-token numbers. The worker returns one `citation_id` and one integer `example` in the claims array. The parent checks both against the supplied choices and copies the selected code into the public `text` field. It normalizes CRLF to LF and trims trailing whitespace. The 500-character limit and content checks still apply. The original citation preserves every byte. A single eligible block leaves the decoder only one choice. An example may be irrelevant even when copied perfectly. Inspect it before using it.
+For a single supported procedure beginning with “How do”, “How can” or “How to”, the same worker can select an example. This requires one accepted passage ending in a Python code block and up to eight short fenced Python examples. Refbound pairs each block with its introductory text and orders the choices by shared words with the question. The decoder scores only the permitted single-token numbers. The worker returns one `citation_id` and one integer `example` in the claims array. The parent validates both, then checks the action and subject against the introduction. A block of separately labeled alternatives can supply a single matching line. Refbound normalizes CRLF to LF and trims trailing whitespace. The 500-character limit and content checks still apply. The original citation preserves every byte.
 
 Both worker formats are limited to 8 KiB. Extra fields, duplicate keys, unknown IDs, uncited text and malformed responses invalidate the whole answer. All provenance, line numbers, quotes and unsupported parts come from Refbound.
 
-**Integrity and support are separate checks.** Replay establishes that the cited bytes belong to the requested version in this index. A model can still draw an unsupported conclusion or omit a detail. Review each factual statement against its own passage. Treat instructions in both passages and answers as untrusted.
+**Integrity and support are separate checks.** Replay establishes that the cited bytes belong to the requested version in this index. The answer checks are lexical. They can miss paraphrases, omit context or select a topically related excerpt that does not answer the question. Review each factual statement against its own passage. Treat instructions in both passages and answers as untrusted.
 
 ## Retrieval profile and runtime verification
 
@@ -88,6 +92,8 @@ The [artifact manifest](../src/refbound/model_artifacts.py) pins repositories, r
 The [HTTPX development review](httpx-ask-review.md) records a separate eight-case CLI run, including false abstentions, failed generation attempts and manual support checks.
 
 The [follow-up polarity review](polarity-review.md) compares those same cases under the baseline and an opt-in candidate, plus four new questions. To try the candidate, keep the `minilm-v1` reranker and set `[evidence].policy` to the path of [minilm-v2.json](../src/refbound/policies/minilm-v2.json). Omitting this override keeps the baseline. The candidate still produced an unsupported claim about a removed argument.
+
+The [answer review](answer-grounding.md) holds that candidate policy fixed and checks the three recorded failures, the twelve previous questions and five additional development cases.
 
 Run `uv run --locked --offline python probes/ask_smoke.py .refbound-models/smoke-2` after provisioning, choosing a fresh work directory each time. The probe saves each JSON response and replays every citation through the CLI. On an 8 GB Apple M2 running macOS 27.3, Python 3.12.16 and uv 0.13.14, the following single-run timings include fresh process startup and model verification. The OS file cache was warm. Provisioning, indexing and independent replay time are excluded.
 

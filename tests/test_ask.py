@@ -53,7 +53,10 @@ def index(
         return [VECTOR] * len(texts)
 
     def score(self: Reranker, question: str, passages: Sequence[str]) -> list[Relevance]:
-        return [Relevance(9.0 if "timeout" in text else 5.0, False, False) for text in passages]
+        return [
+            Relevance(9.0 if "timeout" in text or "removed" in text else 5.0, False, False)
+            for text in passages
+        ]
 
     def fake(root: Path, settings: GeneratorSettings, data: GenerationInput) -> str:
         fixture.calls.append(data)
@@ -332,8 +335,9 @@ def test_ask_needs_an_exact_pin(index: Fixture) -> None:
     assert error.value.code == 2 and not index.calls
 
 
+@pytest.mark.parametrize("selected", [1, 2])
 def test_procedure_selects_a_verified_example_and_replays_equality_pin(
-    index: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    index: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selected: int
 ) -> None:
     repo = make_repo(tmp_path / "examples")
     source = (
@@ -363,7 +367,9 @@ def test_procedure_selects_a_verified_example_and_replays_equality_pin(
         raw = kwargs["input"].decode()
         assert "retries" not in raw and raw.index("client.disable()") < raw.index("client.enable()")
         return subprocess.CompletedProcess(
-            command, 0, stdout=b'{"claims":[{"citation_id":"S1","example":1}]}'
+            command,
+            0,
+            stdout=json.dumps({"claims": [{"citation_id": "S1", "example": selected}]}).encode(),
         )
 
     monkeypatch.setattr(answer, "generate", generate)
@@ -470,6 +476,12 @@ def test_recorded_timeout_errors_have_replayable_but_unsupported_claims(
         payload["claims"][0]["text"] = call
         support = {(call, ref): call in disabling}
         assert evaluate(payload, {ref}, support) == Evaluation(1, 0, failures)
+        raw = json.dumps({"claims": payload["claims"]})
+        monkeypatch.setattr(answer, "generate", lambda *_: raw)
+        checked = index.ask("How do I disable timeouts for an individual request?", "5")
+        assert checked["claims"] == [
+            {"text": "Disable timeouts" + disabling.rstrip(), "citation_id": "S1"}
+        ]
 
 
 def test_candidate_policy_needs_explicit_selection(index: Fixture, tmp_path: Path) -> None:
@@ -501,3 +513,75 @@ def test_candidate_policy_needs_explicit_selection(index: Fixture, tmp_path: Pat
     assert after["policy_fingerprint"] != before["policy_fingerprint"]
     assert after["reranker_fingerprint"] == before["reranker_fingerprint"]
     assert after["representation_fingerprint"] == before["representation_fingerprint"]
+
+
+def test_status_is_rendered_from_accepted_evidence_before_generation(
+    index: Fixture, tmp_path: Path
+) -> None:
+    policy = DEFAULT_POLICY.with_name("minilm-v2.json")
+    index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
+    repo = make_repo(tmp_path / "status")
+    removed = "The deprecated `app` argument has now been removed."
+    (repo / "changes.md").write_text(
+        "## 0.28.0\n\n"
+        + "* An unrelated change.\n" * 14
+        + "* The deprecated `apps` argument is still supported.\n* "
+        + removed
+        + "\n"
+    )
+    oid = commit(repo, "removed argument")
+    index.run(
+        "ingest",
+        "--package",
+        "demo",
+        "--version",
+        "0.28.1",
+        "--repo",
+        str(repo),
+        "--repository",
+        "fixture/ask",
+        "--ref",
+        oid,
+    )
+    index.run("build-vectors", "demo", "--version", "0.28.1")
+    question = "Is the deprecated `app` argument still supported or has it been removed?"
+    result = index.ask(question, "0.28.1")
+    assert result["verdict"] == "SUFFICIENT_EVIDENCE"
+    assert result["generator"] is None and not index.calls
+    assert result["claims"] == [{"citation_id": "S1", "text": removed}]
+    args = ["--config", str(index.config), "ask", "demo", question, "--version", "0.28.1"]
+    assert main(args) == 0
+    assert removed in index.capsys.readouterr().out.split("Sources")[1]
+    citation = result["citations"]["S1"]
+    assert citation["reference"]["commit"] == oid and removed in citation["quote"]
+    path = tmp_path / "removal.json"
+    path.write_text(json.dumps(citation))
+    replay = index.run("verify-citation", "demo", "--version", "0.28.1", str(path))
+    assert replay["citation"] == citation
+    partial = index.ask(question + " How many retries?", "0.28.1")
+    assert partial["verdict"] == "PARTIAL_EVIDENCE" and partial["claims"] == result["claims"]
+    assert partial["unsupported"] == ["How many retries"] and not index.calls
+
+
+def test_unsupported_proposal_can_only_use_its_own_source(
+    index: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def wrong(*args: object) -> str:
+        text = "The default request timeout is 900 seconds."
+        return json.dumps({"claims": [{"text": text, "citation_id": "S1"}]})
+
+    monkeypatch.setattr(answer, "generate", wrong)
+    result = index.ask(QUESTION + " Where is the cache directory?")
+    assert result["verdict"] == "PARTIAL_EVIDENCE"
+    assert result["unsupported"] == ["Where is the cache directory"]
+    assert result["claims"] == [
+        {"text": "The default request timeout is 30 seconds.", "citation_id": "S1"}
+    ]
+    assert list(result["citations"]) == ["S1"]
+    assert result["diagnostics"][0]["code"] == "UNSUPPORTED_ANSWER"
+    # Retrieval accepts partial lexical overlap, but a matching topic does not
+    # establish a more specific value or procedure.
+    result = index.ask("How do I disable the default request timeout?")
+    assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert result["diagnostics"][0]["code"] == "UNSUPPORTED_ANSWER"
+    assert not result["claims"] and not result["citations"]
