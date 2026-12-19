@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 from test_polarity import NEW, OLD, passage
 
-from refbound.grounding import Claim, grounded_claim, lifecycle_answers
+from refbound.grounding import Claim, direct_rationale, grounded_claim, lifecycle_answers
 from refbound.store import SourceHeading
 
 STATUS = "Is the deprecated `cache_dirs` option still available or was it removed"
@@ -237,3 +237,140 @@ def test_rationale_must_attach_to_the_requested_proposition(why: str, join: str)
     assert grounded_claim(why, proposals, {"S1": passage(text)}) is None
     text = "Logging is disabled" + join + value.lower() + " because long waits block workers."
     assert grounded_claim(why, proposals, {"S1": passage(text)}) == Claim(text, "S1")
+
+
+@pytest.mark.parametrize(
+    "qualification",
+    [
+        "- **Exception:** It is still available in compatibility mode.",
+        "1. [Exception](guide.md): It is still available in compatibility mode.",
+        "**Exception:**\n\n* It is still available in compatibility mode.",
+        "* **Note:**\n  * It is still available in compatibility mode.",
+        "**Compatibility:** [It is still available in compatibility mode.](guide.md)",
+        "It is still available **in compatibility mode**.",
+    ],
+)
+def test_related_exception_is_part_of_the_claim(qualification: str) -> None:
+    source = passage(NEW + "\n\n" + qualification)
+    result = lifecycle_answers((STATUS,), {"S1": source})[STATUS]
+    assert result is not None and result.citation_id == "S1"
+    assert result.text.startswith(NEW)
+    assert result.text.endswith("It is still available in compatibility mode.")
+
+
+@pytest.mark.parametrize("subject", ["It", "`cache_dirs`", "`cache_dir`"])
+def test_labeled_exception_must_refer_to_the_same_option(subject: str) -> None:
+    condition = f"Exception: {subject} remains available in compatibility mode."
+    result = lifecycle_answers((STATUS,), {"S1": passage(f"{NEW}\n\n- {condition}")})
+    if subject == "`cache_dir`":
+        assert result == {STATUS: None}
+    else:
+        assert result == {STATUS: Claim(f"{NEW} {condition}", "S1")}
+
+
+def test_nested_restriction_stays_with_its_parent() -> None:
+    source = passage(f"- {NEW}\n  - Local builds can keep using the old spelling.")
+    assert lifecycle_answers((STATUS,), {"S1": source}) == {STATUS: None}
+
+
+@pytest.mark.parametrize(
+    "qualification",
+    [
+        "- **Exception:** It still works.",
+        "- **Compatibility:** The replacement still works.",
+        "- **Note:** Only for legacy clients.",
+        "- See the replacement.\n- **Exception:** It still works in compatibility mode.",
+        "- **Exception:** It is still available in compatibility mode.\n- Unless disabled.",
+    ],
+)
+def test_unresolved_qualification_blocks_unconditional_answer(qualification: str) -> None:
+    source = passage(NEW + "\n\n" + qualification)
+    assert lifecycle_answers((STATUS,), {"S1": source}) == {STATUS: None}
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "Not yet released",
+        "Not released yet",
+        "**To be released**",
+        "Next version",
+        "[Forthcoming](plan.md)",
+        "In development",
+        "Planned for 2.1",
+        "2.1 (pending)",
+    ],
+)
+def test_planned_release_cannot_establish_status(heading: str) -> None:
+    sources = {"S1": passage(NEW, heading)}
+    assert lifecycle_answers((STATUS,), sources) == {STATUS: None}
+    sources["S2"] = passage(OLD, "Changes in 2.1")
+    assert lifecycle_answers((STATUS,), sources) == {STATUS: Claim(OLD, "S2")}
+
+
+@pytest.mark.parametrize(
+    ("path", "heading"),
+    [
+        ("CHANGELOG.md", "Removed"),
+        ("docs/changes.md", ""),
+        ("guide.md", "Release notes"),
+        ("guide.md", "Breaking changes"),
+        ("guide.md", "Changelog"),
+    ],
+)
+def test_undated_history_requires_independent_applicable_evidence(path: str, heading: str) -> None:
+    sources = {"S1": passage(NEW, heading, path)}
+    assert lifecycle_answers((STATUS,), sources) == {STATUS: None}
+    sources["S2"] = passage(OLD, "2.1", path)
+    assert lifecycle_answers((STATUS,), sources) == {STATUS: Claim(OLD, "S2")}
+    assert lifecycle_answers((STATUS,), {"S1": passage(NEW, "Options", "guide.md")}) == {
+        STATUS: Claim(NEW, "S1")
+    }
+
+
+@pytest.mark.parametrize(
+    "aside",
+    [
+        "(logging is disabled because disk space is limited)",
+        "(debug output (logging is disabled because disk space is limited))",
+        "[logging is disabled because disk space is limited]",
+        "with logging disabled because disk space is limited",
+        "(the default request timeout of 30 seconds is logged because debugging is on)",
+        "and the default request timeout is 60 seconds because the server is slow",
+    ],
+)
+def test_nested_reason_cannot_borrow_outer_proposition(aside: str) -> None:
+    question = "Why is the default request timeout 30 seconds"
+    text = f"The default request timeout is 30 seconds {aside}."
+    assert grounded_claim(question, (Claim(text, "S1"),), {"S1": passage(text)}) is None
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "(because longer waits block workers)",
+        "(to prevent long waits)",
+        "(this is because longer waits block workers)",
+        "because longer waits block workers",
+    ],
+)
+def test_direct_reason_can_be_parenthetical(reason: str) -> None:
+    question = "Why is the default request timeout 30 seconds"
+    text = f"The default request timeout is 30 seconds {reason}."
+    claim = Claim(text, "S1")
+    assert grounded_claim(question, (claim,), {"S1": passage(text)}) == claim
+
+
+def test_direct_answer_requires_one_complete_independent_explanation() -> None:
+    value = "What is the default request timeout"
+    why = "Why is the default request timeout 30 seconds"
+    text = "The default request timeout is 30 seconds because longer waits block workers."
+    source = passage(text)
+    assert direct_rationale((value, why), {"S1": source}) == Claim(text, "S1")
+    assert direct_rationale(("What are workers", why), {"S1": source}) is None
+    assert direct_rationale((value, why), {"S1": source, "S2": source}) is None
+    assert (
+        direct_rationale((value, why), {"S1": passage(text + " Only for local clients.")}) is None
+    )
+    unrelated = "The default request timeout is 30 seconds (logging is on because debugging is on)."
+    assert direct_rationale((value, why), {"S1": passage(unrelated)}) is None

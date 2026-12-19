@@ -81,7 +81,8 @@ def notice_blocks(source: str) -> list[str] | None:
     blocks: list[str] = []
     start = True
     for token in MarkdownIt("commonmark").parse(source):
-        if token.type == "list_item_open":
+        if token.type == "list_item_open" and token.level == 1:
+            # Nested items qualify their parent even without a repeated label.
             start = True
         elif token.type == "inline":
             text = _visible_text(token)

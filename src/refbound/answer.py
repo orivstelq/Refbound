@@ -14,7 +14,12 @@ from refbound.generator import (
     generate,
 )
 from refbound.grounding import Claim as Claim
-from refbound.grounding import grounded_claim, lifecycle_answers, missing_rationale
+from refbound.grounding import (
+    direct_rationale,
+    grounded_claim,
+    lifecycle_answers,
+    missing_rationale,
+)
 from refbound.inputs import InputError, RefboundError
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings, reranking_runtime
@@ -185,6 +190,9 @@ def ask_index(
         for f in signals.supported_facets
         if f not in answers and not missing_rationale(f, sources)
     )
+    if explanation := direct_rationale(remaining, sources):
+        answers.update(dict.fromkeys(remaining, explanation))
+        remaining = ()
     if remaining and generator is None:
         return answer.failure(
             "GENERATION_UNAVAILABLE",

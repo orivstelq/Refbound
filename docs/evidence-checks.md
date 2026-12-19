@@ -1,8 +1,44 @@
 # Markdown, release and rationale checks
 
-This follow-up starts at `181e14f`. The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) now uses `lifecycle-v2` and has fingerprint `6bb95e04a35ea5fd7f8ebacc5d5d1771f2c006c16dbb4529e9cc0b6d358dc619`. The score floor remains 2.0, minimum overlap 0.70 and margin floor 0.75. [Select the current policy file](ask.md#use-your-own-snapshot) with the same MiniLM reranker and index. A local copy of the older `lifecycle-v1` rules will fail the policy compatibility check. MiniLM v1 and v2 and the M3 policy files are unchanged.
+## Positive evidence checks after `d298edd`
 
-## What changed
+The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) uses `lifecycle-v3` with fingerprint `94fb9cc577e4645f1e295587f3bb93ca5c2199ed35fc8027abace0e964e9189e`. The score, overlap and margin floors remain 2.0, 0.70 and 0.75. [Select the current policy file](ask.md#use-your-own-snapshot) if you copied an older v3 policy. The index, model files, MiniLM v1 and v2 policies and M3 baseline are unchanged.
+
+### Reproductions
+
+The baseline CLI returned six complete answers and two generation errors across eight offline requests. All six citations verified. I used the same questions, sources and local models for the comparison. The two lifecycle cases used MiniLM v3. The three rationale requests ran under both v1 and v3.
+
+* **Labeled exception.** In version 14, put “The deprecated `cache_dirs` option was removed.” on line 1 of `guide.md` and `- **Exception:** It is still available in compatibility mode.` on line 3. Ask “Is the deprecated `cache_dirs` option still available or was it removed?” The old answer omitted the exception. The corrected answer includes both sentences, and the citation preserves all three lines. Nested list items stay with their parent. A qualification with unclear scope prevents a definite answer.
+* **Release context.** In version 16, put `## Not yet released` above the same removal and ask the same question. The old answer claimed removal. The new answer abstains. An undated changelog entry also cannot supply status. When a dated applicable entry exists beside it, that entry can still qualify. Conflicting release boundaries remain a veto.
+* **Unrelated cause.** In version 20, use “The default request timeout is 30 seconds (logging is disabled because disk space is limited).” Ask “Why is the default request timeout 30 seconds?” alone and after “What is the default request timeout?” Both previously returned the full sentence as a complete answer. The first now abstains. The second returns the value alone, lists the rationale as unsupported and cites the unmodified sentence.
+* **Explicit cause.** Use “The default request timeout is 30 seconds because longer waits block the worker.” Ask “What is the default request timeout? Explain why the default request timeout is 30 seconds.” The worker appended a period after the closing JSON brace. Both policies returned `INVALID_GENERATION`. Refbound now checks whether a single verified sentence independently answers the rationale and any paired value before calling the worker. Both return that sentence once with `generator: null`. The same check passes with the cause in parentheses. When the worker is needed, malformed output still fails the request.
+
+The Markdown change uses the existing token stream. Context7 was unavailable. I checked `Token.level` in the locked markdown-it-py 4.3.0 source and inspected paragraph and list tokens. The outer list items had level 1 and the nested items had level 3. The decision uses the visible text only. Citation offsets still refer to the original Git blob.
+
+### Verification
+
+The deterministic [CLI tests](../tests/test_ask.py), [grounding tests](../tests/test_grounding.py) and [policy tests](../tests/test_polarity.py) cover these inputs, release ordering, ambiguous qualifications and the score and margin boundaries. The real-model checks used the local BGE embedder, MiniLM reranker and SmolLM2 generator with networking denied. The [Lantern walkthrough](../README.md#ask-a-question-and-replay-a-citation) and [HTTPX commands](httpx-ask-review.md#reproduction) describe the index setup. For each synthetic case above, commit the source in a temporary Git repository and follow the [snapshot instructions](ask.md#use-your-own-snapshot). Use `verify-citation` on each full citation and compare the byte and line ranges with the blob at its recorded commit.
+
+The eight requests above now produce three complete answers, two partial answers and three abstentions. All five citations replay. These eight requests are included in the third row below. The counts describe requests, including repeated questions across configurations. They exclude the baseline, intermediate runs and a separate fresh-index check.
+
+| Offline development requests | Complete | Partial | Insufficient | Version unavailable | Operational errors | Replayed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Prior lifecycle and version checks, 32 | 21 | 0 | 10 | 1 | 0 | 21/21 |
+| Prior rationale checks, 30 | 8 | 10 | 12 | 0 | 0 | 18/18 |
+| New review cases and controls, 22 | 12 | 2 | 8 | 0 | 0 | 14/14 |
+| Lantern smoke, 5 | 2 | 1 | 1 | 1 | 0 | 3/3 |
+| HTTPX matrix, 17 | 10 | 1 | 5 | 1 | 0 | 11/11 |
+| Total, 106 | 53 | 14 | 36 | 3 | 0 | 67/67 |
+
+The CLI verified all 67 citations. Their package, version, commit, byte offsets and lines matched the Git sources. All 18 HTTPX attempts to replay a citation against the other version failed as expected. The 22 smoke responses matched the recorded JSON apart from the policy fingerprint. The four [score and margin limitations](lifecycle-review.md#offline-verification) remain. These development checks do not establish general semantic accuracy. The [independent review gate](evaluation.md) still applies to the frozen held-out split.
+
+On macOS arm64, with Python 3.12.16 and uv 0.13.13, the focused suite passed 204 tests and the locked suite passed 433. Ruff lint, formatting and strict mypy passed. The commands below still apply.
+
+## Prior review at `d298edd`
+
+The review of `d298edd` against `181e14f` used `lifecycle-v2` and fingerprint `6bb95e04a35ea5fd7f8ebacc5d5d1771f2c006c16dbb4529e9cc0b6d358dc619`. The score floor remains 2.0, minimum overlap 0.70 and margin floor 0.75. [Select the current policy file](ask.md#use-your-own-snapshot) with the same MiniLM reranker and index. A local copy of the older `lifecycle-v1` rules will fail the policy compatibility check. MiniLM v1 and v2 and the M3 policy files are unchanged.
+
+### What changed
 
 Before editing, I reproduced the three failures offline. All eight claims from twelve baseline requests passed citation replay. Replay checks the binding and bytes. Each of these failures involved interpretation of those bytes.
 
@@ -12,7 +48,7 @@ Before editing, I reproduced the three failures offline. All eight claims from t
 
 The Markdown integration uses the existing locked markdown-it-py 4.3.0 parser. Context7 was unavailable in this session. I checked the installed `MarkdownIt.parse`, `parseInline` and `Token` definitions and inspected tokens for emphasized links, inline code, lists and paragraph breaks. No HTML rendering or link retrieval is required.
 
-## Offline results
+### Offline results
 
 The CLI ran with networking denied on the development Mac. I used copies of the existing indexes for HTTPX and Lantern, temporary Git fixtures for the new passages and the provisioned embedding, MiniLM and SmolLM2 files. I checked every emitted citation with `verify-citation` and compared the package, version, commit, bytes and lines to Git.
 
@@ -36,7 +72,7 @@ The additional checks covered past, current, unreleased and ambiguous release he
 
 The extra rationale runs included unanswered requests for reasons, mixed answers and an explicit explanation. The two policies returned identical text on the positive controls. The negative fixtures produced no rationale claims. These are development examples. The [independent review requirement](evaluation.md) still applies, and no held-out inference ran.
 
-## Reproduction
+### Reproduction
 
 The [CLI fixtures](../tests/test_ask.py) create temporary Git snapshots, build vectors with deterministic model substitutes and replay the resulting citations. The [grounding tests](../tests/test_grounding.py) cover ambiguous subjects, causal clauses and release headings. The [policy tests](../tests/test_polarity.py) check ordering, thresholds and opt-in selection.
 

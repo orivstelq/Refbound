@@ -21,7 +21,7 @@ RULES = (
     "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1"
 )
 SCOPED_RULES = RULES + "; scoped-polarity-v1"
-LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v2"
+LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v3"
 DEFAULT_POLICY = Path(__file__).with_name("policies") / "m3-v1.json"
 
 
@@ -189,11 +189,12 @@ def decide(
 ) -> Decision:
     query_truncated = embedding_truncated or any(row.relevance.query_truncated for row in rows)
     if resolve_lifecycle and scoped_sources is not None and any(map(status_question, facets)):
-        # A known future entry is outside the requested release. It must
-        # neither win nor set the margin between applicable candidates.
-        # Retain ambiguous entries so they can still block a stale answer.
+        # Undated changelog entries and known future notices cannot compete
+        # with applicable evidence. Retain conflicting dates as a veto.
         rows = [
-            row for row in rows if release_context(scoped_sources[row.candidate_id]) != "excluded"
+            row
+            for row in rows
+            if release_context(scoped_sources[row.candidate_id]) not in ("excluded", "unresolved")
         ]
     top = rows[0].relevance.score if rows else None
     margin = top - rows[1].relevance.score if top is not None and len(rows) > 1 else None

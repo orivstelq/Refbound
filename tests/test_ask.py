@@ -801,3 +801,107 @@ def test_rationale_coverage_after_deduplication(
         assert full["verdict"] == "SUFFICIENT_EVIDENCE" and not full["unsupported"]
         assert full["claims"] == [{"citation_id": "S1", "text": source}]
         _replay_answer(index, full)
+
+
+@pytest.mark.parametrize(
+    "heading", ["Not yet released", "**Not released yet**", "Next version", "Release notes"]
+)
+def test_only_applicable_removals_can_answer(index: Fixture, tmp_path: Path, heading: str) -> None:
+    policy = DEFAULT_POLICY.with_name("minilm-v3.json")
+    index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
+    repo = make_repo(tmp_path / "history")
+    path = repo / "CHANGELOG.md"
+    question = "Is the deprecated `cache_dirs` option still available or was it removed?"
+    fact = "The deprecated `cache_dirs` option was removed."
+    path.write_text(f"## {heading}\n\n{fact}\n")
+    _add_snapshot(index, repo, "16")
+    result = index.ask(question, "16")
+    assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert not result["claims"] and not result["citations"]
+    # Use different bytes to avoid deduplication of otherwise identical notices.
+    current = "The deprecated `cache_dirs` option has now been removed."
+    path.write_text(path.read_text() + f"\n## Changes in 17.0\n\n{current}\n")
+    _add_snapshot(index, repo, "17")
+    result = index.ask(question, "17")
+    assert result["claims"] == [{"text": current, "citation_id": "S1"}]
+    assert result["citations"]["S1"]["start_line"] == 7 and not index.calls
+    _replay_answer(index, result)
+
+
+@pytest.mark.parametrize("label", ["- **Exception:**", "1. [Exception](guide.md):", "**Note:**"])
+def test_qualified_removal_replays_original_markdown(
+    index: Fixture, tmp_path: Path, label: str
+) -> None:
+    policy = DEFAULT_POLICY.with_name("minilm-v3.json")
+    index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
+    repo = make_repo(tmp_path / "exception")
+    fact = "The deprecated `cache_dirs` option was removed."
+    condition = "It is still available in compatibility mode."
+    raw = f"{fact}\r\n\r\n{label} {condition}\r\n".encode()
+    (repo / "guide.md").write_bytes(raw)
+    _add_snapshot(index, repo, "14")
+    question = "Is the deprecated `cache_dirs` option still available or was it removed?"
+    result = index.ask(question, "14")
+    assert result["verdict"] == "SUFFICIENT_EVIDENCE"
+    assert len(result["claims"]) == 1 and not index.calls
+    assert result["claims"][0]["text"].startswith(fact)
+    assert result["claims"][0]["text"].endswith(condition)
+    citation = result["citations"]["S1"]
+    assert citation["quote"].encode() == raw
+    assert (citation["start_line"], citation["end_line"]) == (1, 3)
+    assert (citation["start_byte"], citation["end_byte"]) == (0, len(raw))
+    _replay_answer(index, result)
+
+
+@pytest.mark.parametrize("policy_name", ["minilm-v1.json", "minilm-v3.json"])
+@pytest.mark.parametrize(
+    "why",
+    [
+        "Why is the default request timeout 30 seconds?",
+        "Explain why the default request timeout is 30 seconds.",
+        "What is the reason for the default request timeout of 30 seconds?",
+    ],
+)
+def test_parenthetical_cause_and_independent_answer(
+    index: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy_name: str, why: str
+) -> None:
+    policy = DEFAULT_POLICY.with_name(policy_name)
+    index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')
+    repo = make_repo(tmp_path / "reason")
+    path = repo / "guide.md"
+    fact = "The default request timeout is 30 seconds"
+    logging = fact + " (logging is disabled because disk space is limited)."
+    path.write_text(logging + "\n")
+    _add_snapshot(index, repo, "20")
+    combined = QUESTION + " " + why
+    unanswered = index.ask(why, "20")
+    assert unanswered["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert not unanswered["claims"] and not unanswered["citations"] and not index.calls
+    partial = index.ask(combined, "20")
+    assert partial["verdict"] == "PARTIAL_EVIDENCE"
+    assert partial["claims"] == [{"text": fact, "citation_id": "S1"}]
+    assert partial["unsupported"] == [why.rstrip("?")]
+    assert partial["citations"]["S1"]["quote"] == logging + "\n"
+    assert index.calls[-1].questions == (QUESTION[:-1],)
+    _replay_answer(index, partial)
+
+    # The real worker appended a period to the JSON. Never repair or trust it.
+    invalid = '{"claims":[{"citation_id":"S1","text":"An invented value."}]}.'
+    monkeypatch.setattr(answer, "generate", lambda *_: invalid)
+    failure = index.ask(combined, "20", code=1)
+    assert failure["verdict"] == "GENERATION_UNAVAILABLE"
+    assert failure["diagnostics"][0]["code"] == "INVALID_GENERATION"
+    assert not failure["claims"] and not failure["citations"]
+    for version, cause in [
+        ("21", "because longer waits block the worker."),
+        ("22", "(because longer waits block the worker)."),
+    ]:
+        text = f"{fact} {cause}"
+        path.write_text(text + "\n")
+        _add_snapshot(index, repo, version)
+        for question in (why, combined):
+            full = index.ask(question, version)
+            assert full["verdict"] == "SUFFICIENT_EVIDENCE"
+            assert full["generator"] is None and not full["unsupported"]
+            assert full["claims"] == [{"text": text, "citation_id": "S1"}]
+            _replay_answer(index, full)

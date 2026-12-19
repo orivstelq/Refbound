@@ -19,7 +19,7 @@ _CAUSE = re.compile(
     re.I,
 )
 _CLAUSE = re.compile(
-    r"[,;:!?]|\.\s+|\b(?:and|but|while|whereas|although|yet|which|however)\b", re.I
+    r"[,;:!?()\[\]–—]|\.\s+|\b(?:and|but|while|whereas|although|yet|which|however)\b", re.I
 )
 
 
@@ -56,6 +56,33 @@ def _responsive(facet: str, text: str, package: str) -> bool:
     )
 
 
+def _same_proposition(subject: str, assertion: str, package: str) -> bool:
+    """Require the same ordered subject and predicate, including polarity and value."""
+    if not _responsive(subject, assertion, package):
+        return False
+
+    # Invert a copular question ("is X Y"), or a reason request ("X of Y"),
+    # to compare it with "X is Y". Extra verbs such as "logs X" change the fact.
+    def words(text: str) -> list[str]:
+        tokens = re.findall(r"[\w.-]+", text.casefold().strip(" .?").replace("`", ""))
+        return [word for word in tokens if word not in {"a", "an", "the"}]
+
+    requested = words(subject)
+    stated = words(assertion)
+    if not requested or not stated:
+        return False
+    if requested[0] in {"is", "are", "was", "were"}:
+        verb = requested.pop(0)
+        if verb not in stated[1:-1]:
+            return False
+        stated.remove(verb)
+    elif "of" in requested and "is" not in requested and "is" in stated:
+        requested[requested.index("of")] = "is"
+    elif requested[0] in {"do", "does", "did"}:
+        requested.pop(0)
+    return len(stated) >= 2 and requested == stated
+
+
 def _answers_prose(facet: str, block: str, package: str) -> bool:
     why = _RATIONALE.search(facet)
     if not why:
@@ -73,12 +100,13 @@ def _answers_prose(facet: str, block: str, package: str) -> bool:
         if not cause or not _terms(sentence[cause.end() :]):
             continue
         assertion = sentence[: cause.start()].rstrip(" ,")
+        # An opening delimiter directly before the cause introduces an
+        # explanation of the outer fact. A nested assertion owns its own cause.
+        assertion = re.sub(r"[(\[]\s*(?:(?:this|that|it) is)?$", "", assertion, flags=re.I)
         if i and assertion.casefold() in {"this is", "that is", "this", "it is"}:
             assertion = sentences[i - 1]
         clause = _CLAUSE.split(assertion)[-1].strip()
-        if bool(_NEGATION.search(clause)) != bool(_NEGATION.search(subject)):
-            continue
-        if _responsive(subject, clause, package):
+        if _same_proposition(subject, clause, package):
             return True
     return False
 
@@ -86,7 +114,9 @@ def _answers_prose(facet: str, block: str, package: str) -> bool:
 def _excerpt_text(facet: str, block: str, package: str) -> str:
     # An independent explanation for another subject should not appear as
     # the explanation for the requested value. Keep possible qualifications.
-    parts = re.split(r", and |; ", block, maxsplit=1, flags=re.I)
+    parts = re.split(r", and |; | (?:while|whereas|but) | [–—] ", block, maxsplit=1, flags=re.I)
+    if aside := re.fullmatch(r"([^()\[\]]+) (?:\((.+)\)|\[(.+)\])\.", block):
+        parts = [aside[1], aside[2] or aside[3]]
     if len(parts) == 2 and not _CONDITION.search(block):
         fact, other = parts
         if (
@@ -159,6 +189,27 @@ def missing_rationale(facet: str, sources: dict[str, Citation]) -> bool:
     return bool(_RATIONALE.search(facet)) and not any(
         _excerpts(facet, source) for source in sources.values()
     )
+
+
+def direct_rationale(facets: tuple[str, ...], sources: dict[str, Citation]) -> Claim | None:
+    """One self-contained explanation can cover its value and reason without a model."""
+    if len(sources) != 1 or not 1 <= len(facets) <= 2:
+        return None
+    if sum(bool(_RATIONALE.search(f)) for f in facets) != 1:
+        return None
+    key, source = next(iter(sources.items()))
+    text = " ".join(source.quote.split())
+    if not _safe(text) or len(_SENTENCES.split(text)) != 1:
+        return None
+    for facet in facets:
+        if _excerpts(facet, source) != [text]:
+            return None
+        if not _RATIONALE.search(facet):
+            # Words occurring only in the reason cannot supply a second answer.
+            value = re.fullmatch(r"what (is|are) (.+)", facet, re.I)
+            if not value or not text.casefold().startswith(f"{value[2]} {value[1]} ".casefold()):
+                return None
+    return Claim(text, key)
 
 
 def grounded_claim(

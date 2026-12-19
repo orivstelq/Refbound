@@ -155,7 +155,7 @@ def test_lifecycle_policy_has_a_distinct_opt_in_fingerprint() -> None:
     model = RerankSettings(profile="minilm-v1")
     v2 = configured_policy(DEFAULT_POLICY.with_name("minilm-v2.json"), settings, model)
     v3 = configured_policy(DEFAULT_POLICY.with_name("minilm-v3.json"), settings, model)
-    assert v3.fingerprint() == "6bb95e04a35ea5fd7f8ebacc5d5d1771f2c006c16dbb4529e9cc0b6d358dc619"
+    assert v3.fingerprint() == "94fb9cc577e4645f1e295587f3bb93ca5c2199ed35fc8027abace0e964e9189e"
     assert replace(v3, decision_rules=v2.decision_rules) == v2
 
 
@@ -189,7 +189,17 @@ def test_lifecycle_before_selection_and_score_floor() -> None:
 
 @pytest.mark.parametrize(
     "heading",
-    ["2.2", "Breaking changes in 2.2", "Changes in **2.2**", "Unreleased", "Upcoming 2.2"],
+    [
+        "2.2",
+        "Breaking changes in 2.2",
+        "Changes in **2.2**",
+        "Unreleased",
+        "Upcoming 2.2",
+        "Not yet released",
+        "Next version",
+        "Changelog",
+        "Release TBD",
+    ],
 )
 def test_future_notices_neither_supply_nor_displace_a_current_answer(heading: str) -> None:
     excluded = passage(NEW, heading)
@@ -199,9 +209,10 @@ def test_future_notices_neither_supply_nor_displace_a_current_answer(heading: st
     assert decision(STATUS, current, excluded, lifecycle=True).accepted == ("0",)
 
 
-def test_margin_applies_to_competing_in_scope_notices() -> None:
+@pytest.mark.parametrize("heading", ["Breaking changes in 2.2", "Not yet released", "Changelog"])
+def test_margin_applies_to_competing_in_scope_notices(heading: str) -> None:
     current = passage(OLD, "2.1")
-    future = passage(NEW, "Breaking changes in 2.2")
+    future = passage(NEW, heading)
     earlier = passage(OLD, "1.9")
     result = decision(STATUS, future, current, earlier, lifecycle=True, scores=(9.5, 9.4, 7.4))
     assert result.accepted == ("1",)
@@ -209,3 +220,9 @@ def test_margin_applies_to_competing_in_scope_notices() -> None:
     close = decision(STATUS, future, current, earlier, lifecycle=True, scores=(10, 9.4, 9.3))
     assert not close.accepted and close.signals.score_margin == pytest.approx(0.1)
     assert not decision(STATUS, future, current, lifecycle=True, scores=(8, 1.9)).accepted
+    assert decision(STATUS, future, current, lifecycle=True, scores=(8, 2.0)).accepted == ("1",)
+    for runner_up, passes in [(8.25, True), (8.2501, False)]:
+        result = decision(
+            STATUS, future, current, earlier, lifecycle=True, scores=(10.0, 9.0, runner_up)
+        )
+        assert bool(result.accepted) == passes

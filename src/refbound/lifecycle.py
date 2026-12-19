@@ -29,9 +29,28 @@ _RELEASE_TITLE = re.compile(
     re.I,
 )
 _VERSION_LIKE = re.compile(r"\d+\.\d+|\b(?:version|release|in|for) v?\d|^\[?v?\d", re.I)
-_UNRELEASED = re.compile(r"\b(?:unreleased|upcoming|future|planned|next release)\b", re.I)
+_UNRELEASED = re.compile(
+    r"\b(?:unreleased|unpublished|upcoming|forthcoming|future|planned|proposed|pending|"
+    r"next (?:release|version)|coming soon|(?:in|under) development|(?:work )?in progress|"
+    r"roadmap|(?:not (?:yet )?|to be )(?:released|published|shipped|available)|"
+    r"yet to be released)\b|^next$",
+    re.I,
+)
+_HISTORY = re.compile(
+    r"\b(?:change[ -]?log|changes|history|releases?|release notes|what['’]s new|"
+    r"version|milestone|tbd|tba)\b",
+    re.I,
+)
+_QUALIFICATION = re.compile(
+    r"^(?:only|if|when)\b|\b(?:it|this|that|however|but|except\w*|unless|still|mode|compatibility|"
+    r"available|usable|works?|supported|instead|remains?|restriction|caveat|otherwise|"
+    r"option|argument|parameter|flag|continue|legacy|applies|enabled|disabled)\b",
+    re.I,
+)
 _EXCEPTION = re.compile(
-    r"(?P<base>.+ removed\.) (?:It (?:is )?still (?:works?|available|usable|supported) "
+    r"(?P<base>.+ removed\.) (?:(?:exception|note|caveat|compatibility(?: note)?)\s*:\s*)?"
+    r"(?:(?:It|(?P<subject>`[^`]+`)) (?:(?:is )?still |remains? )"
+    r"(?:works?|available|usable|supported) "
     r"(?:only )?(?:in [\w -]+ mode|(?:when|if) [^.]+)|"
     r"[\w-]+ mode still (?:supports|allows) it|"
     r"in [\w-]+ mode,? it (?:is )?still (?:works?|available|usable|supported))\.",
@@ -67,18 +86,24 @@ def blocks(text: str) -> list[str]:
     return [" ".join(b.split()).removeprefix("* ").removeprefix("- ") for b in lines if b.strip()]
 
 
-def release_context(source: Citation) -> Version | Literal["excluded", "ambiguous"] | None:
-    """Ignore known future notices. Unknown timing must veto conflicting advice."""
+def release_context(
+    source: Citation,
+) -> Version | Literal["excluded", "unresolved", "ambiguous"] | None:
+    """None denotes ordinary snapshot documentation, never an undated release entry."""
     if source.reference is None or source.citation_status != "verified":
         return "ambiguous"
     versions: set[Version] = set()
+    history = bool(_HISTORY.search(source.source_path.replace("_", " ")))
     for heading in source.headings:
         title = inline_text(heading.title)
-        if title is None or _CONDITION.search(title):
+        if title is None:
             return "ambiguous"
-        if _UNRELEASED.search(title):
-            return "excluded"
         title = title.replace("`", "")
+        if _UNRELEASED.search(title.replace("-", " ")):
+            return "excluded"
+        if _CONDITION.search(title):
+            return "ambiguous"
+        history |= bool(_HISTORY.search(title))
         if release := _RELEASE_TITLE.fullmatch(title):
             prefix = title[: release.start("number")]
             if re.search(r"\d|\b(?:not|before|until|after|from)\b", prefix, re.I):
@@ -89,20 +114,42 @@ def release_context(source: Citation) -> Version | Literal["excluded", "ambiguou
     if len(versions) > 1:
         return "ambiguous"
     if not versions:
-        return None
+        return "unresolved" if history else None
     version = versions.pop()
     return "excluded" if version > Version(source.reference.version) else version
 
 
 def in_scope(source: Citation) -> bool:
-    return release_context(source) not in ("excluded", "ambiguous")
+    return release_context(source) not in ("excluded", "unresolved", "ambiguous")
+
+
+def _qualified_text(paragraphs: list[str], pos: int, name: str) -> str | None:
+    """Check the whole bounded notice, including labels and nested list items."""
+    text = paragraphs[pos]
+    for index, following in enumerate(paragraphs[pos + 1 :], pos + 1):
+        # A separate API entry names its own subject. Other dependent items
+        # cannot safely be attached across an intervening change of subject.
+        if name not in following and re.match(
+            r"(?:The )?(?:deprecated )?`[^`]+` (?:argument|option|parameter|flag) ", following
+        ):
+            continue
+        adjacent = index == pos + 1
+        if (
+            name in following
+            or _QUALIFICATION.search(following)
+            or (adjacent and re.match(r"^[^.:]{1,48}:", following))
+        ):
+            if not adjacent and not text.endswith(":"):
+                return None
+            text += " " + following
+    return text
 
 
 def _notice(source: Citation, name: str) -> _Notice | None:
     if name not in source.quote:
         return None
     release = release_context(source)
-    if release == "excluded":
+    if release in ("excluded", "unresolved"):
         return None
     paragraphs = notice_blocks(source.quote)
     if paragraphs is None:
@@ -111,18 +158,15 @@ def _notice(source: Citation, name: str) -> _Notice | None:
     if not mentions:
         return None
     pos = mentions[0]
-    text = paragraphs[pos]
-    # Plain paragraphs already travel together. A list may put an exception
-    # in a separate item without repeating the identifier.
-    for following in paragraphs[pos + 1 :]:
-        if not re.match(
-            r"(?:it|this|that|however|but|except|unless|only|(?:in )?\S+ mode)\b", following, re.I
-        ):
-            break
-        text += " " + following
+    text = _qualified_text(paragraphs, pos, name)
+    if text is None:
+        return _Notice("", "ambiguous", None)
     state = statement_status(text, name)
     if exception := _EXCEPTION.fullmatch(text):
-        if statement_status(exception["base"], name) == "removed":
+        if (
+            exception["subject"] in (None, name)
+            and statement_status(exception["base"], name) == "removed"
+        ):
             state = "conditional"
     if state is None and re.match(
         rf"(?:The )?{re.escape(name)}(?: argument| option| parameter| flag| shortcut)? "
@@ -133,7 +177,7 @@ def _notice(source: Citation, name: str) -> _Notice | None:
     if state is None:
         return None
     if (
-        len(mentions) != 1
+        (len(mentions) != 1 and state != "conditional")
         or release == "ambiguous"
         or len(text) > 500
         or not text.isprintable()
