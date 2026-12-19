@@ -156,7 +156,7 @@ def test_lifecycle_policy_has_a_distinct_opt_in_fingerprint() -> None:
     model = RerankSettings(profile="minilm-v1")
     v2 = configured_policy(DEFAULT_POLICY.with_name("minilm-v2.json"), settings, model)
     v3 = configured_policy(DEFAULT_POLICY.with_name("minilm-v3.json"), settings, model)
-    assert v3.fingerprint() == "518c7e498692609657bd6132ce1ff1beb0f7f96131cb47f46175aaceb9ca7579"
+    assert v3.fingerprint() == "7ffce770e11b63cd7098f089a14f0913de7860424d2f1d37884df220ccaa2401"
     assert replace(v3, decision_rules=v2.decision_rules) == v2
 
 
@@ -210,6 +210,35 @@ def test_feature_inherits_nearest_release_even_when_ranked_second(feature: str) 
         ("[Unreleased](plan.md): breaking changes", "2.0", "excluded"),
         ("2.0 (not yet released, subject to change)", "Release 2.1", "excluded"),
         ("2.0", "Release 2.1: not yet released", "excluded"),
+        ("2.0", "Release 2.1: not yet released.", "excluded"),
+        ("2.0", "Release 2.1: **not yet released!**", "excluded"),
+        ("2.0", "2.1 (not yet released..., subject to change)", "excluded"),
+        ("2.0", "2.1 [Unreleased…]", "excluded"),
+        ("2.0", "2.1 (planned for next month)", "excluded"),
+        ("2.0", "2.1: scheduled for June 2027.", "excluded"),
+        ("Not yet released.", "2.1 (published)", "excluded"),
+        ("2.0", "Release 2.1: release status uncertain", "unresolved"),
+        ("2.0", "Release 2.1: or a later release", "unresolved"),
+        ("2.0", "2.1 (publication under review)", "unresolved"),
+        ("2.0", "2.1 (release status: `unknown`)", "unresolved"),
+        ("2.0", "2.1 (published, or a later release)", "unresolved"),
+        ("2.0", "2.1 (published?)", "unresolved"),
+        ("2.0", "2.1 (published, date not confirmed)", "unresolved"),
+        ("2.0", "2.1 (2024-12-06, release status uncertain)", "unresolved"),
+        ("2.0", "2.1 (2025-02-29)", "unresolved"),
+        ("2.0", "2.1 (31st November, 2024)", "unresolved"),
+        ("2.0", "2.1 (2024-02-29)", "2.1"),
+        ("2.0", "2.1 (May 1, 2025)", "2.1"),
+        ("2.0", "2.1 (6 Dec 2024)", "2.1"),
+        ("2.0", "2.1 (published).", "2.1"),
+        ("2.0", "2.1 (release status: published)", "2.1"),
+        ("2.0", "2.1 (released on 6th December, 2024)", "2.1"),
+        ("2.0", "2.1 (release date: 2024-12-06)", "2.1"),
+        ("2.0", "2.1 (released, 2024-12-06)", "2.1"),
+        ("2.0", "v2.1.0.0: published.", "2.1.0.0"),
+        ("2.0", "v2.1.0.1: published.", "excluded"),
+        ("2.0", "v2.10 (published)", "excluded"),
+        ("2.0", "2.2 (6th December, 2024)", "excluded"),
         ("2.0", "2.1 (subject to change, unreleased)", "excluded"),
         ("2.0", "2.1 Unreleased", "excluded"),
         ("2.0", "2.1 (not yet released to PyPI)", "excluded"),
@@ -271,15 +300,18 @@ def test_release_context_across_heading_levels(parent: str, child: str, expected
     assert str(release_context(source)) == expected
 
 
-def test_unplaced_change_cannot_be_silently_skipped_or_promoted() -> None:
+@pytest.mark.parametrize(
+    "heading", ["Release TBD", "Release 2.0: release status uncertain", "2.0 (or a later release)"]
+)
+def test_unplaced_change_cannot_be_silently_skipped_or_promoted(heading: str) -> None:
     older = passage(OLD, "1.0")
-    undated = passage(NEW, "Release TBD")
+    undated = passage(NEW, heading)
     for scores in [(9.0, 8.0), (9.0, 1.0)]:
         result = decision(STATUS, older, undated, lifecycle=True, scores=scores)
         assert not result.accepted and result.signals.score_margin is None
-    unrelated = passage(NEW.replace("cache_dirs", "cache_files"), "Release TBD")
+    unrelated = passage(NEW.replace("cache_dirs", "cache_files"), heading)
     assert decision(STATUS, older, unrelated, lifecycle=True).accepted == ("0",)
-    assert decision(STATUS, older, passage(OLD, "Release TBD"), lifecycle=True).accepted == ("0",)
+    assert decision(STATUS, older, passage(OLD, heading), lifecycle=True).accepted == ("0",)
 
 
 def test_lifecycle_before_selection_and_score_floor() -> None:

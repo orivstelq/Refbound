@@ -35,7 +35,7 @@ refbound --config ask.toml ask lantern 'What is the default request timeout?' --
 
 Repeat ingestion and vector building for each additional version. `doctor` checks the selected model directories and policy. An API snapshot diagnostic concerns static comparison only. Missing vector coverage or incompatible models prevent answering. Refbound never switches versions, retrieval profiles or model providers automatically.
 
-For lifecycle questions, opt in to [MiniLM v3](evidence-checks.md) by adding this section to the TOML above. Replace the checkout path with your own. Keep the `minilm-v1` reranker profile and the existing index. If you copied an earlier v3 policy, use the current file with `lifecycle-v6` rules. Without this override, the older policy can select a historical deprecation even when a later entry records removal.
+For lifecycle questions, opt in to [MiniLM v3](evidence-checks.md) by adding this section to the TOML above. Replace the checkout path with your own. Keep the `minilm-v1` reranker profile and the existing index. If you copied an earlier v3 policy, use the current file with `lifecycle-v7` rules. Without this override, the older policy can select a historical deprecation even when a later entry records removal.
 
 ```toml
 [evidence]
@@ -86,14 +86,17 @@ An ordinary guide can document the current snapshot without a release heading. A
 | --- | --- |
 | A number with one to four components, optionally marked with `v`, brackets, `Release` or `Version`, such as `2.0`, `[v2.0]` or `Release 2.0` | Establishes a version. A nested number can refine an enclosing number. |
 | A release description followed by `in`, `for` or `as of` and a number, such as `Breaking changes in 2.0` or `Release notes for 2.0` | Establishes the same version. Other supported descriptions include changes, updates, what’s new, new features, fixes, removals, deprecations, added, removed and fixed. |
-| A planning heading such as `Unreleased (work in progress)`, `Not yet released` or `Next release`, or a release with a planning label such as `2.0 (not yet released, subject to change)` | Excludes the whole subtree, including numbered children. A released sibling has its own context. |
+| A numbered release with a date such as `[2.0] - 2024-12-06` or `2.0 (6th December, 2024)`, or a publication statement such as `Release 2.0: published` | Establishes the numbered release. It must still be at or before the requested version. |
+| A planning heading such as `Unreleased (work in progress)`, `Not yet released` or `Next release`, or a release with a planning label such as `2.0 (not yet released, subject to change)` or `Release 2.0: planned for next month` | Excludes the whole subtree, including numbered children. A released sibling has its own context. |
 | A history heading such as `Changelog` or `Release notes` | Can carry a status label, but supplies no version on its own. |
-| An undated release such as `Release TBD` or `2.0 (release date unknown)` | Leaves the release unresolved. A conflicting entry can prevent carrying an older status forward. |
+| An undated or uncertain release such as `Release TBD`, `2.0 (release status uncertain)` or `Release 2.0: or a later release` | Leaves the release unresolved. A conflicting entry prevents carrying an older status forward. |
 | A feature such as `Pending requests`, `Request states (pending, running, done)` or `` Request queues: `pending()` `` | Inherits the enclosing context. Commas, colons and parentheses in a feature title do not introduce publication status. |
+
+The classifier extracts the version before normalizing publication labels. A period, exclamation mark or ellipsis at the end of a label does not change its meaning. A question such as `published?` leaves publication unresolved. The classifier recognizes `released`, `published` and `shipped`, and checks calendar dates written as `YYYY-MM-DD` or with an English month name or three-letter abbreviation, day and four-digit year. An invalid date or unrecognized publication qualifier leaves the notice unresolved even when the heading contains a version number.
 
 Emphasis and link labels are visible. A numeric version can be formatted as inline code. Other code spans are opaque to the classifier, so ``2.0 (`pending`)`` and `2.0 (pending)` have different meanings. The latter marks a planned release. The source text, headings and citation offsets retain their original bytes.
 
-Undated, future and unreleased notices cannot supply a status or set the margin. An independent statement for the exact requested release can still establish the answer alongside an undated entry. If a relevant change falls under an ambiguous range such as `Changes from 1.0 to 3.0` or a mixed label such as `2.0 (pending, running, done)`, Refbound abstains.
+Unresolved, future and unreleased notices cannot supply a status or set the margin. An independent statement for the exact requested release can still establish the answer alongside an unresolved entry. If a relevant change falls under an ambiguous range such as `Changes from 1.0 to 3.0` or a mixed label such as `2.0 (pending, running, done)`, Refbound abstains.
 
 ### Answer coverage
 

@@ -1,8 +1,41 @@
 # Markdown, release and rationale checks
 
+## Publication evidence after `ea02424`
+
+The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) uses `lifecycle-v7` with fingerprint `7ffce770e11b63cd7098f089a14f0913de7860424d2f1d37884df220ccaa2401`. Use the [current policy file](ask.md#use-your-own-snapshot) with the same index and reranker. The score, overlap and margin floors remain 2.0, 0.70 and 0.75.
+
+On `ea02424` all five cases below returned “The deprecated `max_pending` option was removed.” Every citation replayed. The classifier treated an unrecognized annotation as confirmation of the release number. Even adding a period to `not yet released` changed the answer.
+
+For the four mixed cases, replace line 3 in the [version 2 fixture](#reproduce-the-ranking) with `## ` followed by the title below. For the standalone case, put only the indicated heading on line 1 and the removal sentence on line 3, separated by a blank line. Commit each variant separately, rebuild its index and use the same question and commands. The [CLI regressions](../tests/test_ask.py) exercise all five inputs and compare cited headings with the original Markdown.
+
+| Heading | Removal score | Answer at `ea02424` | Answer with `lifecycle-v7` |
+| --- | ---: | --- | --- |
+| `Release 2.0: not yet released.` alone | 7.28463 | Removed, line 3 | Insufficient evidence |
+| `Release 2.0: not yet released.` | 6.55976 | Removed, line 7 | Still usable, line 11 |
+| `Release 2.0: planned for next month` | 6.00337 | Removed, line 7 | Still usable, line 11 |
+| `Release 2.0: release status uncertain` | 5.92136 | Removed, line 7 | Insufficient evidence |
+| `Release 2.0: or a later release` | 6.15473 | Removed, line 7 | Insufficient evidence |
+
+The earlier continued-use notice still ranked first at 8.61706 in each mixed case. The [heading rules](ask.md#release-headings) exclude planned changes. An unresolved removal can prevent carrying older advice forward, even when it ranks below the score floor. The [policy regressions](../tests/test_polarity.py) also cover an unrelated identifier, an identical earlier statement, calendar dates, published labels, version components and Markdown code spans.
+
+### Offline checks for lifecycle-v7
+
+I ran the CLI with networking denied and the existing BGE, MiniLM and SmolLM2 files. The eight comparison cases used fresh Git snapshots and indexes. Their rankings and scores matched the baseline to five decimal places. Only the five answers above changed. The other 14 new cases covered dates, publication labels, Markdown, future versions, released siblings and uncertainty. None of these 22 cases called the generator.
+
+| Development requests | Complete | Partial | Insufficient | Version unavailable | Operational errors | Citations replayed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Publication checks, 22 | 13 | 0 | 9 | 0 | 0 | 13/13 |
+| Earlier heading checks, 44 | 33 | 0 | 11 | 0 | 0 | 33/33 |
+| Earlier review and smoke cases, 128 | 68 | 16 | 41 | 3 | 0 | 84/84 |
+| Total, 194 | 114 | 16 | 61 | 3 | 0 | 130/130 |
+
+Counts exclude the baseline, repeat runs, deliberate worker faults and a separate fresh Lantern index. Each replay matched the exact package version, commit, path, bytes and lines. The verifier rejected all 20 wrong-version attempts. The 22 Lantern and HTTPX smoke responses matched their recorded JSON apart from the policy fingerprint. The four [score and margin limitations](lifecycle-review.md#offline-verification) remain.
+
+On macOS arm64 with Python 3.12.16 and uv 0.13.13, the focused suite passed 339 tests and the full locked suite passed 568. Ruff lint, formatting and strict mypy passed. The frozen split remains subject to the [independent review gate](evaluation.md).
+
 ## Heading classification after `5fe9601`
 
-The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) uses `lifecycle-v6` with fingerprint `518c7e498692609657bd6132ce1ff1beb0f7f96131cb47f46175aaceb9ca7579`. The score, overlap and margin floors remain 2.0, 0.70 and 0.75. Use the [current policy file](ask.md#use-your-own-snapshot) with the same index and reranker. An older copy fails the policy compatibility check.
+At `ea02424` the opt-in MiniLM v3 policy used `lifecycle-v6` with fingerprint `518c7e498692609657bd6132ce1ff1beb0f7f96131cb47f46175aaceb9ca7579`. The score, overlap and margin floors were 2.0, 0.70 and 0.75.
 
 I reproduced three incorrect continued-use answers on `5fe9601`. In the [version 2 fixture](#reproduce-the-ranking), replace the title on line 5 and rebuild the index for each variant. The earlier deprecation ranked first at 8.61706 in every run. The removal ranked second. Both entries cleared the score floor, but v5 interpreted part of a feature name as a publication label and excluded the removal. All three incorrect answers had replayable citations.
 

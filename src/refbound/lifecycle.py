@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 
 from packaging.version import Version
@@ -43,8 +44,8 @@ _PUBLICATION_STATUS = (
     r"(?: (?:as of|until|since|on|to|for) .+)?"
 )
 _PLAN = (
-    rf"(?:{_PUBLICATION_STATUS}|upcoming|forthcoming|future|planned|proposed|pending|"
-    r"next|coming soon|(?:in|under) development|(?:work )?in progress|roadmap)"
+    rf"(?:{_PUBLICATION_STATUS}|upcoming|forthcoming|future|(?:planned|scheduled)(?: for .+)?|"
+    r"proposed|pending|next|coming soon|(?:in|under) development|(?:work )?in progress|roadmap)"
 )
 _UNRELEASED = (
     rf"(?:(?:(?:release|version) )?v?{_NUMBER} )?"
@@ -57,15 +58,26 @@ _UNDATED = (
     r"(?:TBD|TBA|unknown|unclear|undated|unspecified)"
 )
 _AMBIGUOUS_LABELS = frozenset({"pending", "future", "next"})
+_MONTH_NAMES = (
+    "january february march april may june july august september october november december"
+)
+_MONTHS = {
+    name: number
+    for number, month in enumerate(_MONTH_NAMES.split(), start=1)
+    for name in (month, month[:3])
+}
+_PUBLISHED = re.compile(r"(?:released|published|shipped)(?: (?:on )?(.+))?", re.I)
+_FEATURE_LABEL = re.compile(r"\ufffc|(?:pending|queued|running) (?:requests|tasks|jobs)", re.I)
 # A suffix is an annotation only after a complete declaration. Punctuation
 # within a feature title never promotes a fragment to a release label.
 _DECLARATION = re.compile(
-    rf"(?:(?P<plan>{_UNRELEASED}|\[{_PLAN}\])|(?P<undated>{_UNDATED})|"
+    rf"(?:(?P<plan>{_UNRELEASED}|\[{_PLAN}\])[.!…]*|(?P<undated>{_UNDATED})|"
     rf"{_RELEASE_NUMBER}|release notes|change[ -]?log|releases?|version)"
     r"(?P<annotation>(?: *[:;,–—]| [\[(]| [/-] ).*)?",
     re.I,
 )
-_ANNOTATION_BOUNDARY = re.compile(r"[\[\]():,;–—]| [/-] ")
+# Keep the comma in an English release date with its year.
+_ANNOTATION_BOUNDARY = re.compile(r"[\[\]():;–—]|,(?! \d{4}\b(?!-))| [/-] ")
 _HISTORY = re.compile(
     r"\b(?:change[ -]?log|changes|history|releases?|release notes|what['’]s new|"
     r"version|milestone|tbd|tba)\b",
@@ -125,6 +137,62 @@ def _heading_code(literal: str) -> str:
     return literal if re.fullmatch(rf"v?{_NUMBER}", literal, re.I) else "\ufffc"
 
 
+def _release_date(text: str) -> bool:
+    """Accept calendar dates in ISO or English changelog form, independent of locale."""
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            date.fromisoformat(text)
+        else:
+            parts = text.casefold().replace(", ", " ").split()
+            if len(parts) != 3 or not re.fullmatch(r"\d{4}", parts[2]):
+                return False
+            day, month, year = parts
+            if day.isalpha():
+                day, month = month, day
+            if not (number := re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?", day)):
+                return False
+            date(int(year), _MONTHS.get(month, 0), int(number[1]))
+    except ValueError:
+        return False
+    return True
+
+
+def _published(label: str) -> bool:
+    if published := _PUBLISHED.fullmatch(label):
+        return published[1] is None or _release_date(published[1])
+    return _release_date(label)
+
+
+def _annotation_status(
+    annotation: str,
+) -> Literal["applicable", "excluded", "unresolved", "ambiguous"]:
+    if not annotation or annotation.strip() == ":":
+        return "applicable"
+    # Normalize labels only after extracting the version. Neither the parsed
+    # version nor the source headings used for citation replay are modified.
+    labels = [
+        label
+        for part in _ANNOTATION_BOUNDARY.split(annotation)
+        if (label := part.strip().rstrip(".!…").rstrip())
+    ]
+    if len(labels) > 1 and labels[0].casefold() in {"release date", "release status", "status"}:
+        labels = labels[1:]
+    elif labels and all(_FEATURE_LABEL.fullmatch(label) for label in labels):
+        # A code literal can decorate a bare version but cannot establish publication.
+        return "applicable"
+    for label in labels:
+        if re.fullmatch(_UNRELEASED, label, re.I):
+            if len(labels) > 1 and label.casefold() in _AMBIGUOUS_LABELS:
+                return "ambiguous"
+            return "excluded"
+    if _VERSION_LIKE.search(annotation) or re.fullmatch(r" *[-–—/,] *v?\d+", annotation, re.I):
+        return "ambiguous"
+    if labels and all(map(_published, labels)):
+        return "applicable"
+    # A version number alone cannot settle an unrecognized publication label.
+    return "unresolved"
+
+
 def _heading_context(title: str) -> _ReleaseContext:
     """Return None for a feature heading, which leaves the enclosing release in force."""
     title = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", title, flags=re.I)
@@ -135,21 +203,10 @@ def _heading_context(title: str) -> _ReleaseContext:
         if plan.casefold() in _AMBIGUOUS_LABELS and declaration["annotation"]:
             return "ambiguous"
         return "excluded"
-    annotation = declaration["annotation"] or ""
-    undated = bool(declaration["undated"])
-    labels = [part.strip() for part in _ANNOTATION_BOUNDARY.split(annotation) if part.strip()]
-    for label in labels:
-        if re.fullmatch(_UNRELEASED, label, re.I):
-            # A lone status can qualify a release. Within a list, a generic
-            # adjective can also be an API state, so it cannot discard evidence.
-            if len(labels) > 1 and label.casefold() in _AMBIGUOUS_LABELS:
-                return "ambiguous"
-            return "excluded"
-        if re.fullmatch(_UNDATED, label, re.I):
-            undated = True
-    if _VERSION_LIKE.search(annotation) or re.fullmatch(r" *[-–—/,] *v?\d+", annotation, re.I):
-        return "ambiguous"
-    if undated:
+    status = _annotation_status(declaration["annotation"] or "")
+    if status != "applicable":
+        return status
+    if declaration["undated"]:
         return "unresolved"
     return Version(declaration["number"]) if declaration["number"] else None
 
@@ -171,11 +228,10 @@ def release_context(source: Citation) -> _ReleaseContext:
         status = _heading_context(title)
         if status == "excluded":
             return "excluded"
-        # The month in a release date is not a conditional "may".
-        if _CONDITION.search(re.sub(r"\bMay (?=\d{4}\b)", "", title)):
-            return "ambiguous"
         if isinstance(status, Version):
             context = "excluded" if status > pin else status
+        elif _CONDITION.search(title):
+            return "ambiguous"
         elif status is not None:
             context = status
         elif context is None and _HISTORY.search(title):

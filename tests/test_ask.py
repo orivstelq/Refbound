@@ -724,6 +724,16 @@ def test_pending_requests_inherits_release_before_selection(
 @pytest.mark.parametrize(
     ("section", "sibling", "line"),
     [
+        ("## Release 2.0: not yet released.", None, None),
+        ("## Release 2.0: not yet released.\n\n### Pending requests", "1.0", 11),
+        ("## Release 2.0: planned for next month\n\n### Pending requests", "1.0", 11),
+        ("## Release 2.0: release status uncertain\n\n### Pending requests", "1.0", None),
+        ("## Release 2.0: or a later release\n\n### Pending requests", "1.0", None),
+        ("## Release 2.0: published.\n\n### Pending requests", "1.0", 7),
+        ("## Release 2.0 (6th December, 2024)\n\n### Request queues: `pending()`", "1.0", 7),
+        ("## [2.0] - 2024-12-06\n\n### Request states (pending, running, done)", "1.0", 7),
+        ("## Release 2.1: released.\n\n### Pending requests", "1.0", 11),
+        ("## Release 2.0: not yet released.\n\n### Pending requests", "2.0 (published)", 11),
         ("## Unreleased (work in progress)", None, None),
         ("## 2.0\n\n### Unreleased (work in progress)", "1.0", 11),
         ("## 2.0\n\n### Unreleased: breaking changes", "1.0", 11),
@@ -766,7 +776,9 @@ def test_annotated_release_status(
     assert result["claims"] == [{"text": text, "citation_id": "S1"}]
     citation = result["citations"]["S1"]
     assert citation["start_line"] == citation["end_line"] == line
-    assert citation["headings"][-1]["title"] == guide.splitlines()[line - 3].split(" ", 1)[1]
+    assert citation["headings"][-1]["line"] == line - 2
+    for heading in citation["headings"]:
+        assert heading["title"] == guide.splitlines()[heading["line"] - 1].split(" ", 1)[1]
     assert citation["quote"] == text + "\n"
     _replay_answer(index, result)
 
