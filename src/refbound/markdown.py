@@ -1,6 +1,7 @@
 """Prepare bounded Markdown occurrences using source line maps."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 
@@ -53,14 +54,14 @@ def retrieval_text(raw: bytes) -> str:
     return _LINE_ENDING.sub(b"\n", raw).decode("utf-8").strip()
 
 
-def _visible_text(inline: Token) -> str | None:
+def _visible_text(inline: Token, code: Callable[[str], str] | None = None) -> str | None:
     """Read link labels and inline code without rendering HTML or following links."""
     parts = []
     for child in inline.children or ():
         if child.type == "text":
             parts.append(child.content)
         elif child.type == "code_inline":
-            parts.append(f"`{child.content}`")
+            parts.append(code(child.content) if code else f"`{child.content}`")
         elif child.type in {"softbreak", "hardbreak"}:
             parts.append(" ")
         elif child.tag not in {"em", "strong", "a"}:
@@ -68,8 +69,8 @@ def _visible_text(inline: Token) -> str | None:
     return " ".join("".join(parts).split())
 
 
-def inline_text(title: str) -> str | None:
-    return _visible_text(MarkdownIt("commonmark").parseInline(title)[0])
+def inline_text(title: str, *, code: Callable[[str], str] | None = None) -> str | None:
+    return _visible_text(MarkdownIt("commonmark").parseInline(title)[0], code)
 
 
 def notice_blocks(source: str) -> list[str] | None:

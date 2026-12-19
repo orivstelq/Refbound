@@ -729,6 +729,16 @@ def test_pending_requests_inherits_release_before_selection(
         ("## 2.0\n\n### Unreleased: breaking changes", "1.0", 11),
         ("## 2.0 (not yet released, subject to change)\n\n### Pending requests", "1.0", 11),
         ("## 2.0\n\n### Pending requests", "1.0", 7),
+        ("## 2.0\n\n### Request states: `pending`, `running`, `done`", "1.0", 7),
+        ("## 2.0\n\n### Request states (pending, running, done)", "1.0", 7),
+        ("## 2.0\n\n### Request states: `queued`, `running`, `done`", "1.0", 7),
+        ("## 2.0\n\n### Request queues: `pending()`", "1.0", 7),
+        ("## 2.0\n\n### Request queues: pending", "1.0", 7),
+        ("## 2.0\n\n### Request states (unreleased)", "1.0", 7),
+        ("## 2.0\n\n### Release 2.0 (unreleased)", "1.0", 11),
+        ("## 2.0\n\n### Release 2.0 (`pending`)", "1.0", 7),
+        ("## 2.0\n\n### Release 2.0 (pending)", "1.0", 11),
+        ("## 2.0\n\n### Changes from 1.0 to 3.0 (pending)", "1.0", None),
         ("## Unreleased: breaking changes\n\n### Release 2.0", "2.0", 11),
         ("## 2.0\n\n### Release TBD: breaking changes", "1.0", None),
     ],
@@ -756,6 +766,7 @@ def test_annotated_release_status(
     assert result["claims"] == [{"text": text, "citation_id": "S1"}]
     citation = result["citations"]["S1"]
     assert citation["start_line"] == citation["end_line"] == line
+    assert citation["headings"][-1]["title"] == guide.splitlines()[line - 3].split(" ", 1)[1]
     assert citation["quote"] == text + "\n"
     _replay_answer(index, result)
 

@@ -35,7 +35,7 @@ refbound --config ask.toml ask lantern 'What is the default request timeout?' --
 
 Repeat ingestion and vector building for each additional version. `doctor` checks the selected model directories and policy. An API snapshot diagnostic concerns static comparison only. Missing vector coverage or incompatible models prevent answering. Refbound never switches versions, retrieval profiles or model providers automatically.
 
-For lifecycle questions, opt in to [MiniLM v3](evidence-checks.md) by adding this section to the TOML above. Replace the checkout path with your own. Keep the `minilm-v1` reranker profile and the existing index. If you copied an earlier v3 policy, use the current file with `lifecycle-v5` rules. Without this override, the older policy can select a historical deprecation even when a later entry records removal.
+For lifecycle questions, opt in to [MiniLM v3](evidence-checks.md) by adding this section to the TOML above. Replace the checkout path with your own. Keep the `minilm-v1` reranker profile and the existing index. If you copied an earlier v3 policy, use the current file with `lifecycle-v6` rules. Without this override, the older policy can select a historical deprecation even when a later entry records removal.
 
 ```toml
 [evidence]
@@ -78,11 +78,24 @@ For explicit status questions, quote the exact identifier in backticks. MiniLM v
 
 The status check reads visible Markdown text, keeping inline code and link labels. It checks follow-up paragraphs, labeled list items and nested restrictions within the verified passage. A recognized exception travels with its statement. An unclear qualification can prevent an answer. The citation retains the original formatting and source span.
 
-An ordinary guide can document the current snapshot without a release heading. A changelog needs an applicable release. Refbound follows the verified Markdown heading chain. A feature such as “Pending requests” inherits the enclosing release. A numbered subsection can refine the enclosing version. Conditions on enclosing headings still apply.
+### Release headings
 
-An explicit planning label excludes the whole section, including numbered subsections. Refbound checks labels such as “Unreleased (work in progress)” and “2.0 (not yet released, subject to change)” before applying a version number. The next sibling section has its own release context.
+An ordinary guide can document the current snapshot without a release heading. A changelog needs an applicable release. Refbound reads the verified Markdown headings from the root down to each passage. It classifies the whole heading before interpreting any publication status in parentheses, brackets or a suffix after punctuation.
 
-Undated, future and unreleased notices cannot supply a status or set the margin. A conflicting undated notice prevents carrying an older status forward. An independent statement for the exact requested release can still establish the answer. Ambiguous release ranges can block an answer.
+| Heading form | Effect |
+| --- | --- |
+| A number with one to four components, optionally marked with `v`, brackets, `Release` or `Version`, such as `2.0`, `[v2.0]` or `Release 2.0` | Establishes a version. A nested number can refine an enclosing number. |
+| A release description followed by `in`, `for` or `as of` and a number, such as `Breaking changes in 2.0` or `Release notes for 2.0` | Establishes the same version. Other supported descriptions include changes, updates, what’s new, new features, fixes, removals, deprecations, added, removed and fixed. |
+| A planning heading such as `Unreleased (work in progress)`, `Not yet released` or `Next release`, or a release with a planning label such as `2.0 (not yet released, subject to change)` | Excludes the whole subtree, including numbered children. A released sibling has its own context. |
+| A history heading such as `Changelog` or `Release notes` | Can carry a status label, but supplies no version on its own. |
+| An undated release such as `Release TBD` or `2.0 (release date unknown)` | Leaves the release unresolved. A conflicting entry can prevent carrying an older status forward. |
+| A feature such as `Pending requests`, `Request states (pending, running, done)` or `` Request queues: `pending()` `` | Inherits the enclosing context. Commas, colons and parentheses in a feature title do not introduce publication status. |
+
+Emphasis and link labels are visible. A numeric version can be formatted as inline code. Other code spans are opaque to the classifier, so ``2.0 (`pending`)`` and `2.0 (pending)` have different meanings. The latter marks a planned release. The source text, headings and citation offsets retain their original bytes.
+
+Undated, future and unreleased notices cannot supply a status or set the margin. An independent statement for the exact requested release can still establish the answer alongside an undated entry. If a relevant change falls under an ambiguous range such as `Changes from 1.0 to 3.0` or a mixed label such as `2.0 (pending, running, done)`, Refbound abstains.
+
+### Answer coverage
 
 The final verdict and `unsupported` list reflect the facets covered by the published claims. Ask the value and rationale as separate questions. “Why”, “explain why” and requests for a reason require an explanation for the requested fact. A passage that states a timeout and explains a logging setting supports only the timeout value, even if the explanation appears in parentheses. An explicit explanation such as “because longer waits block the worker” attached to the timeout can support both facets in one claim. The check compares the ordered subject, behavior and value. It can miss paraphrases and complex sentence structures.
 

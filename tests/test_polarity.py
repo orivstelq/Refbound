@@ -156,7 +156,7 @@ def test_lifecycle_policy_has_a_distinct_opt_in_fingerprint() -> None:
     model = RerankSettings(profile="minilm-v1")
     v2 = configured_policy(DEFAULT_POLICY.with_name("minilm-v2.json"), settings, model)
     v3 = configured_policy(DEFAULT_POLICY.with_name("minilm-v3.json"), settings, model)
-    assert v3.fingerprint() == "ee0acf137c893732b37910d2d220b8de4b033159a044ca349d773a6d63a9eca4"
+    assert v3.fingerprint() == "518c7e498692609657bd6132ce1ff1beb0f7f96131cb47f46175aaceb9ca7579"
     assert replace(v3, decision_rules=v2.decision_rules) == v2
 
 
@@ -170,6 +170,20 @@ def test_lifecycle_policy_has_a_distinct_opt_in_fingerprint() -> None:
         "Planned maintenance windows",
         "Pending requests: queue limits",
         "Callbacks (pending requests)",
+        "Request states: `pending`, `running`, `done`",
+        "Request states (pending, running, done)",
+        "Request queues: `pending()`",
+        "Request states: pending",
+        "Request states: **pending**, done",
+        "Request states ([pending](queue.md), done)",
+        "Request states (unreleased)",
+        "Request states: unknown",
+        "Request states: TBD",
+        "Request states: HTTP/2.0",
+        "`pending`",
+        "`pending()`",
+        "`Unreleased: queues`",
+        "`queue(only, pending)`",
     ],
 )
 def test_feature_inherits_nearest_release_even_when_ranked_second(feature: str) -> None:
@@ -205,6 +219,28 @@ def test_feature_inherits_nearest_release_even_when_ranked_second(feature: str) 
         ("2.0", "Not yet released (may change)", "excluded"),
         ("2.0", "2.1 (released)", "2.1"),
         ("2.0", "2.1 (pending requests)", "2.1"),
+        ("2.0", "2.1 (`pending`)", "2.1"),
+        ("2.0", "Release 2.1: `pending()`", "2.1"),
+        ("2.0", "2.1 (``state(`x`, pending)``)", "2.1"),
+        ("2.0", "2.1 (pending)", "excluded"),
+        ("2.0", "2.1 (pending, running, done)", "ambiguous"),
+        ("2.0", "Pending: changes to the client", "ambiguous"),
+        ("2.0", "2.1 (not yet released, target 3.0)", "excluded"),
+        ("2.0", "2.1 (release status unclear)", "unresolved"),
+        ("2.0", "Not-yet-released: changes", "excluded"),
+        ("2.0", "Work-in-progress (preview)", "excluded"),
+        ("2.0", "Added in 2.1", "2.1"),
+        ("2.0", "Release notes: unreleased", "excluded"),
+        ("2.0", "Breaking changes in `2.1` (**not yet released**, preview)", "excluded"),
+        ("2.0", "Changes in [2.1](notes.md) (pending)", "excluded"),
+        ("2.0", "Release 2.1 (1st January, 2025)", "2.1"),
+        ("2.0", "Release 2.1 (1st May 2025)", "2.1"),
+        ("2.0", "Release 2.1 (or 2.2)", "ambiguous"),
+        ("2.0", "Release 2.1 (or 3)", "ambiguous"),
+        ("2.0", "Changes from 1 to 3", "ambiguous"),
+        ("2.0", "2 - 3", "ambiguous"),
+        ("2.0", "[2.1] - 2024-01-01", "2.1"),
+        ("2.0", "Changes from 1.0 to 2.1 (pending)", "ambiguous"),
         ("2.0", "2.1 (TBD, subject to change)", "unresolved"),
         ("2.0", "2.1 (release date TBD)", "unresolved"),
         ("2.0", "2.1 (release status unknown)", "unresolved"),

@@ -21,7 +21,7 @@ RULES = (
     "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1"
 )
 SCOPED_RULES = RULES + "; scoped-polarity-v1"
-LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v5"
+LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v6"
 DEFAULT_POLICY = Path(__file__).with_name("policies") / "m3-v1.json"
 
 

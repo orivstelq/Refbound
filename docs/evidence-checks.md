@@ -1,8 +1,41 @@
 # Markdown, release and rationale checks
 
+## Heading classification after `5fe9601`
+
+The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) uses `lifecycle-v6` with fingerprint `518c7e498692609657bd6132ce1ff1beb0f7f96131cb47f46175aaceb9ca7579`. The score, overlap and margin floors remain 2.0, 0.70 and 0.75. Use the [current policy file](ask.md#use-your-own-snapshot) with the same index and reranker. An older copy fails the policy compatibility check.
+
+I reproduced three incorrect continued-use answers on `5fe9601`. In the [version 2 fixture](#reproduce-the-ranking), replace the title on line 5 and rebuild the index for each variant. The earlier deprecation ranked first at 8.61706 in every run. The removal ranked second. Both entries cleared the score floor, but v5 interpreted part of a feature name as a publication label and excluded the removal. All three incorrect answers had replayable citations.
+
+| Line 5 title | Removal score | Answer at `5fe9601` | Answer with `lifecycle-v6` |
+| --- | ---: | --- | --- |
+| `` Request states: `pending`, `running`, `done` `` | 6.23562 | Still usable, line 11 | Removed, line 7 |
+| `Request states (pending, running, done)` | 6.51514 | Still usable, line 11 | Removed, line 7 |
+| `` Request queues: `pending()` `` | 6.19012 | Still usable, line 11 | Removed, line 7 |
+| `` Request states: `queued`, `running`, `done` `` | 6.19849 | Removed, line 7 | Removed, line 7 |
+| `Pending requests` | 6.43724 | Removed, line 7 | Removed, line 7 |
+
+The [heading rules](ask.md#release-headings) keep these feature titles under 2.0. In the [paired CLI tests](../tests/test_ask.py), `` Release 2.0 (`pending`) `` keeps the removal, while `Release 2.0 (pending)` and `2.0 (not yet released, subject to change)` exclude it. A released sibling can establish status independently. A conflicting notice under `Changes from 1.0 to 3.0 (pending)` causes abstention.
+
+### Offline checks for lifecycle-v6
+
+These development requests used the existing BGE, MiniLM and SmolLM2 files with networking denied. Counts include separate versions and policies. They exclude baseline comparisons, repeat checks, injected failures and the fresh Lantern index.
+
+| Requests | Complete | Partial | Insufficient | Version unavailable | Operational errors | Citations replayed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Paired heading checks, 23 | 18 | 0 | 5 | 0 | 0 | 18/18 |
+| Earlier heading checks, 21 | 15 | 0 | 6 | 0 | 0 | 15/15 |
+| Earlier review and smoke cases, 128 | 68 | 16 | 41 | 3 | 0 | 84/84 |
+| Total, 172 | 101 | 16 | 52 | 3 | 0 | 117/117 |
+
+All 23 paired cases ran without generation. Every citation matched its Git commit, version, source bytes and lines. The verifier rejected 18 HTTPX and two demo citations presented for the wrong version. The 22 Lantern and HTTPX smoke responses matched the recorded JSON apart from the fingerprint. The four [score and margin limitations](lifecycle-review.md#offline-verification) remain.
+
+The fresh Lantern index yielded three verified claims with zero grounding failures. Four deliberately malformed worker outputs produced the expected operational errors. Both explicit rationale controls answered directly and replayed.
+
+The focused suite passed 298 tests and the full locked suite passed 527 on macOS arm64 with Python 3.12.16 and uv 0.13.13. Ruff lint, formatting, strict mypy and the isolated wheel checks passed. The source distribution, wheel and installed policy matched the fingerprint above. The [held-out review gate](evaluation.md) remains in effect.
+
 ## Annotated release status after `b1db3b3`
 
-The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) uses `lifecycle-v5` with fingerprint `ee0acf137c893732b37910d2d220b8de4b033159a044ca349d773a6d63a9eca4`. The score, overlap and margin floors remain 2.0, 0.70 and 0.75. Use the [current policy file](ask.md#use-your-own-snapshot) with the same index and reranker. An older copy fails the policy compatibility check.
+At `5fe9601` the opt-in MiniLM v3 policy used `lifecycle-v5` with fingerprint `ee0acf137c893732b37910d2d220b8de4b033159a044ca349d773a6d63a9eca4`. The score, overlap and margin floors were 2.0, 0.70 and 0.75.
 
 I reproduced four incorrect removal claims on `b1db3b3`. All four citations replayed. The error was in deciding whether the quoted statement applied to version 2. The resolver now checks the visible status labels in the heading and its annotations before applying a version number. An unreleased section stays excluded through its descendants. The resolver evaluates siblings from their own heading paths.
 
