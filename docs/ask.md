@@ -35,7 +35,7 @@ refbound --config ask.toml ask lantern 'What is the default request timeout?' --
 
 Repeat ingestion and vector building for each additional version. `doctor` checks the selected model directories and policy. An API snapshot diagnostic concerns static comparison only. Missing vector coverage or incompatible models prevent answering. Refbound never switches versions, retrieval profiles or model providers automatically.
 
-For lifecycle questions, opt in to [MiniLM v3](evidence-checks.md) by adding this section to the TOML above. Replace the checkout path with your own. Keep the `minilm-v1` reranker profile and the existing index. If you copied an earlier v3 policy, use the current file with `lifecycle-v3` rules. Without this override, the older policy can select a historical deprecation even when a later entry records removal.
+For lifecycle questions, opt in to [MiniLM v3](evidence-checks.md) by adding this section to the TOML above. Replace the checkout path with your own. Keep the `minilm-v1` reranker profile and the existing index. If you copied an earlier v3 policy, use the current file with `lifecycle-v4` rules. Without this override, the older policy can select a historical deprecation even when a later entry records removal.
 
 ```toml
 [evidence]
@@ -78,7 +78,9 @@ For explicit status questions, quote the exact identifier in backticks. MiniLM v
 
 The status check reads visible Markdown text, keeping inline code and link labels. It checks follow-up paragraphs, labeled list items and nested restrictions within the verified passage. A recognized exception travels with its statement. An unclear qualification can prevent an answer. The citation retains the original formatting and source span.
 
-An ordinary guide can document the current snapshot without a release heading. A changelog needs an applicable release. An undated entry, a future version or a heading such as “Not yet released” cannot establish current status or set the margin for other eligible notices. Conflicting release dates can still block an answer.
+An ordinary guide can document the current snapshot without a release heading. A changelog needs an applicable release. Refbound follows the verified Markdown heading chain. A feature such as “Pending requests” inherits the enclosing release. An explicit subsection such as “Release 2.0” or “Not yet released” sets a new context for its descendants. Conditions on enclosing headings still apply.
+
+Undated, future and unreleased notices cannot supply a status or set the margin. A conflicting undated notice prevents carrying an older status forward. An independent statement for the exact requested release can still establish the answer. Ambiguous release ranges can block an answer.
 
 The final verdict and `unsupported` list reflect the facets covered by the published claims. Ask the value and rationale as separate questions. “Why”, “explain why” and requests for a reason require an explanation for the requested fact. A passage that states a timeout and explains a logging setting supports only the timeout value, even if the explanation appears in parentheses. An explicit explanation such as “because longer waits block the worker” attached to the timeout can support both facets in one claim. The check compares the ordered subject, behavior and value. It can miss paraphrases and complex sentence structures.
 

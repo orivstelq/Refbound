@@ -1,8 +1,57 @@
 # Markdown, release and rationale checks
 
+## Release context inheritance after `8288c93`
+
+The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) now uses `lifecycle-v4` with fingerprint `3d629fd033972ce9d6b8fd18d833a825b77f4be03f45582c06fff356b9f00c08`. The score, overlap and margin floors remain 2.0, 0.70 and 0.75. Use the [current policy file](ask.md#use-your-own-snapshot) with the existing index and reranker. An older copy fails the policy compatibility check.
+
+### Reproduce the ranking
+
+Commit this `guide.md` in a local Git repository. Follow the [snapshot instructions](ask.md#use-your-own-snapshot) with package `demo`, version `2` and the v3 policy.
+
+```markdown
+# Changelog
+
+## 2.0
+
+### Pending requests
+
+The deprecated `max_pending` option was removed.
+
+## 1.0
+
+The `max_pending` option is deprecated. It still works but will be removed later.
+```
+
+```sh
+question='Is the deprecated `max_pending` option still usable?'
+refbound --config ask.toml query demo "$question" --version 2 --diagnostic-candidates
+refbound --config ask.toml ask demo "$question" --version 2 --json > answer.json
+python -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["citations"]["S1"]))' < answer.json |
+  refbound --config ask.toml verify-citation demo --version 2 -
+```
+
+Before the change, “Pending requests” caused the resolver to exclude the removal as a planned change. It cited line 11 for version 2. The historical entry still ranks first at 8.6171. The removal ranks second at 6.4372. Both now compete, with a margin of 2.1798. The subsection inherits 2.0, so the latest applicable notice wins. The answer quotes line 7 directly. Version 1 retains the continued-use answer on line 11.
+
+The controls cover a feature under a future release, a nested release overriding its parent, and planning headings including “Not yet released” and “Future releases”. An undated removal under “Release TBD”, a version marked “TBD” and a range spanning the pin each prevented a stale answer. The [CLI regression](../tests/test_ask.py) also checks a separate version 1 snapshot containing only the older notice.
+
+### Offline verification
+
+The development run used the existing local models with networking denied. Counts include repeated questions across policies and versions. They exclude the baseline, repeat runs, fault injection and a separate fresh index.
+
+| Requests | Complete | Partial | Insufficient | Version unavailable | Operational errors | Citations replayed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Release inheritance, 14 | 11 | 0 | 3 | 0 | 0 | 11/11 |
+| Earlier lifecycle, rationale and review probes, 92 | 45 | 14 | 32 | 1 | 0 | 59/59 |
+| Lantern and HTTPX smoke, 22 | 12 | 2 | 6 | 2 | 0 | 14/14 |
+| Total, 128 | 68 | 16 | 41 | 3 | 0 | 84/84 |
+
+Every citation matched the requested binding, Git bytes and lines. All 18 attempts to replay HTTPX citations against the other version failed as expected. The 22 smoke responses matched the recorded JSON apart from the policy fingerprint. The four [score and margin limitations](lifecycle-review.md#offline-verification) remain. The new cases required no generator calls. The separate fresh Lantern index produced three verified claims with zero grounding failures. The [held-out review gate](evaluation.md) remains in effect.
+
+The separate fault checks produced four expected `GENERATION_UNAVAILABLE` responses to invalid output. Both explicit rationale controls answered directly and their citations replayed. On macOS arm64 with Python 3.12.16 and uv 0.13.13, the focused suite passed 225 tests and the locked suite passed 454. Ruff lint, formatting, strict mypy and the isolated wheel checks passed.
+
 ## Positive evidence checks after `d298edd`
 
-The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) uses `lifecycle-v3` with fingerprint `94fb9cc577e4645f1e295587f3bb93ca5c2199ed35fc8027abace0e964e9189e`. The score, overlap and margin floors remain 2.0, 0.70 and 0.75. [Select the current policy file](ask.md#use-your-own-snapshot) if you copied an older v3 policy. The index, model files, MiniLM v1 and v2 policies and M3 baseline are unchanged.
+At `8288c93` the opt-in MiniLM v3 policy used `lifecycle-v3` with fingerprint `94fb9cc577e4645f1e295587f3bb93ca5c2199ed35fc8027abace0e964e9189e`. The score, overlap and margin floors were 2.0, 0.70 and 0.75. The index, model files, MiniLM v1 and v2 policies and M3 baseline were unchanged.
 
 ### Reproductions
 

@@ -22,20 +22,27 @@ _STATUS = re.compile(
 )
 _USE = re.compile(rf"can (?:i|we) (?:still )?use {_SUBJECT}", re.I)
 _BLOCK = re.compile(r"\n(?:[ \t]*\n|(?=[-*] ))")
+_NUMBER = r"\d{1,8}(?:\.\d{1,8}){0,3}"
 _RELEASE_TITLE = re.compile(
     r"(?:(?:[\w'’-]+ )*(?:in|for|as of) )?(?:(?:version|release) )?"
-    r"(?P<bracket>\[)?v?(?P<number>\d{1,8}(?:\.\d{1,8}){0,3})(?(bracket)\])"
-    r"(?: \((?![^)]*\d\.\d)[^)]+\)| - \d{4}-\d\d-\d\d)?",
+    rf"(?P<bracket>\[)?v?(?P<number>{_NUMBER})(?(bracket)\])"
+    r"(?: \((?P<annotation>(?![^)]*\d\.\d)[^)]+)\)| - \d{4}-\d\d-\d\d)?",
     re.I,
 )
 _VERSION_LIKE = re.compile(r"\d+\.\d+|\b(?:version|release|in|for) v?\d|^\[?v?\d", re.I)
+_PLAN = (
+    r"(?:unreleased|unpublished|upcoming|forthcoming|future|planned|proposed|pending|"
+    r"next|coming soon|(?:in|under) development|(?:work )?in progress|"
+    r"roadmap|(?:not (?:yet )?|to be )(?:released|published|shipped|available)(?: yet)?|"
+    r"yet to be released)"
+)
 _UNRELEASED = re.compile(
-    r"\b(?:unreleased|unpublished|upcoming|forthcoming|future|planned|proposed|pending|"
-    r"next (?:release|version)|coming soon|(?:in|under) development|(?:work )?in progress|"
-    r"roadmap|(?:not (?:yet )?|to be )(?:released|published|shipped|available)|"
-    r"yet to be released)\b|^next$",
+    rf"(?:(?:(?:breaking )?changes|release notes|release|version) (?:in |for )?(?:the )?)?{_PLAN}"
+    r"(?: (?:release notes|releases?|versions?|changes|work|features))?"
+    rf"(?: (?:(?:in|for) )?(?:(?:version|release) )?v?{_NUMBER})?",
     re.I,
 )
+_UNDATED = re.compile(r"(?:(?:version|release) )?(?:TBD|TBA|unknown|undated|unspecified)", re.I)
 _HISTORY = re.compile(
     r"\b(?:change[ -]?log|changes|history|releases?|release notes|what['’]s new|"
     r"version|milestone|tbd|tba)\b",
@@ -68,7 +75,7 @@ class StatusQuestion:
 class _Notice:
     text: str
     state: str
-    release: Version | None
+    release: Version | Literal["unresolved"] | None
 
 
 def status_question(facet: str) -> StatusQuestion | None:
@@ -86,37 +93,44 @@ def blocks(text: str) -> list[str]:
     return [" ".join(b.split()).removeprefix("* ").removeprefix("- ") for b in lines if b.strip()]
 
 
-def release_context(
-    source: Citation,
-) -> Version | Literal["excluded", "unresolved", "ambiguous"] | None:
+_ReleaseContext = Version | Literal["excluded", "unresolved", "ambiguous"] | None
+
+
+def release_context(source: Citation) -> _ReleaseContext:
     """None denotes ordinary snapshot documentation, never an undated release entry."""
     if source.reference is None or source.citation_status != "verified":
         return "ambiguous"
-    versions: set[Version] = set()
-    history = bool(_HISTORY.search(source.source_path.replace("_", " ")))
+    # Walk the verified ancestor chain root first. Only an explicit release
+    # heading replaces the inherited context. A condition applies to its whole subtree.
+    context: _ReleaseContext = None
+    if _HISTORY.search(source.source_path.replace("_", " ")):
+        context = "unresolved"
+    pin = Version(source.reference.version)
     for heading in source.headings:
         title = inline_text(heading.title)
-        if title is None:
+        if title is None or _CONDITION.search(title):
             return "ambiguous"
-        title = title.replace("`", "")
-        if _UNRELEASED.search(title.replace("-", " ")):
-            return "excluded"
-        if _CONDITION.search(title):
-            return "ambiguous"
-        history |= bool(_HISTORY.search(title))
-        if release := _RELEASE_TITLE.fullmatch(title):
+        title = title.replace("`", "").removesuffix(":").rstrip()
+        if _UNRELEASED.fullmatch(title.strip("[]").replace("-", " ")):
+            context = "excluded"
+        elif _UNDATED.fullmatch(title):
+            context = "unresolved"
+        elif release := _RELEASE_TITLE.fullmatch(title):
             prefix = title[: release.start("number")]
+            version = Version(release["number"])
             if re.search(r"\d|\b(?:not|before|until|after|from)\b", prefix, re.I):
-                return "ambiguous"
-            versions.add(Version(release["number"]))
+                context = "ambiguous"
+            elif version > pin or _UNRELEASED.fullmatch(release["annotation"] or ""):
+                context = "excluded"
+            elif _UNDATED.fullmatch(release["annotation"] or ""):
+                context = "unresolved"
+            else:
+                context = version
         elif _VERSION_LIKE.search(title):
-            return "ambiguous"
-    if len(versions) > 1:
-        return "ambiguous"
-    if not versions:
-        return "unresolved" if history else None
-    version = versions.pop()
-    return "excluded" if version > Version(source.reference.version) else version
+            context = "ambiguous"
+        elif context is None and _HISTORY.search(title):
+            context = "unresolved"
+    return context
 
 
 def in_scope(source: Citation) -> bool:
@@ -149,7 +163,7 @@ def _notice(source: Citation, name: str) -> _Notice | None:
     if name not in source.quote:
         return None
     release = release_context(source)
-    if release in ("excluded", "unresolved"):
+    if release == "excluded":
         return None
     paragraphs = notice_blocks(source.quote)
     if paragraphs is None:
@@ -186,7 +200,7 @@ def _notice(source: Citation, name: str) -> _Notice | None:
         or any(p.rstrip("*").endswith(":") and _CONDITION.search(p) for p in paragraphs[:pos])
     ):
         state = "ambiguous"
-    return _Notice(text, state, release if isinstance(release, Version) else None)
+    return _Notice(text, state, None if release == "ambiguous" else release)
 
 
 def current_status(
@@ -194,6 +208,7 @@ def current_status(
 ) -> tuple[str, str] | None:
     """Return one applicable statement of the exact subject and its source ID."""
     notices: dict[str, _Notice] = {}
+    undated: list[_Notice] = []
     for key, source in sources.items():
         notice = _notice(source, question.name)
         # An older 'name=...' shortcut cannot establish current deprecation
@@ -207,12 +222,15 @@ def current_status(
             continue
         if notice.state == "ambiguous":
             return None
+        if notice.release == "unresolved":
+            undated.append(notice)
+            continue
         notices[key] = notice
     if not notices:
         return None
     if len(notices) > 1:
         # Only ordered entries from the same history can supersede one another.
-        dates = [n.release for n in notices.values() if n.release is not None]
+        dates = [n.release for n in notices.values() if isinstance(n.release, Version)]
         if len(dates) != len(notices) or len({sources[k].source_path for k in notices}) != 1:
             return None
         latest = max(dates)
@@ -225,6 +243,15 @@ def current_status(
     else:
         key = next(iter(notices))
     notice = notices[key]
+    # An explicit statement at the pin establishes the status independently.
+    # Do not carry an older state forward past an unplaced change to that state.
+    if undated:
+        ref = sources[key].reference
+        assert ref is not None
+        if notice.release != Version(ref.version) and any(
+            other.state != notice.state or other.text != notice.text for other in undated
+        ):
+            return None
     if question.deprecation:
         if not re.search(r"\bdeprecated\b", notice.text):
             return None

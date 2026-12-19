@@ -659,6 +659,58 @@ def test_current_status_precedes_first_covering_candidate(
     assert not index.calls
 
 
+def test_pending_requests_inherits_release_before_selection(
+    index: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = "The `max_pending` option is deprecated. It still works but will be removed later."
+    new = "The deprecated `max_pending` option was removed."
+    question = "Is the deprecated `max_pending` option still usable?"
+
+    def score(self: Reranker, question: str, passages: Sequence[str]) -> list[Relevance]:
+        return [
+            Relevance(8.62 if old in text else 6.44 if new in text else -9.0, False, False)
+            for text in passages
+        ]
+
+    monkeypatch.setattr(Reranker, "score", score)
+    policy = DEFAULT_POLICY.with_name("minilm-v3.json")
+    index.config.write_text(
+        '[index]\npath="history.sqlite"\n' + CONFIG + f'\n[evidence]\npolicy="{policy}"\n'
+    )
+    index.run("init")
+    repo = make_repo(tmp_path / "history")
+    path = repo / "guide.md"
+    path.write_text(f"# Changelog\n\n## 1.0\n\n{old}\n")
+    _add_snapshot(index, repo, "1")
+    for version, heading in [
+        ("2", "2.0"),
+        ("3", "Not yet released"),
+        ("4", "5.0"),
+        ("5", "Release TBD"),
+    ]:
+        path.write_text(
+            f"# Changelog\n\n## {heading}\n\n### Pending requests\n\n{new}\n\n## 1.0\n\n{old}\n"
+        )
+        _add_snapshot(index, repo, version)
+
+    trace = index.run("query", "demo", question, "--version", "2", "--diagnostic-candidates")
+    assert trace["diagnostic_candidates"][0]["occurrences"][0]["quote"] == old + "\n"
+    assert trace["evidence"][0]["reranker"]["rank"] == 2
+    assert trace["decision_signals"]["score_margin"] == pytest.approx(8.62 - 6.44)
+    for version, text, line in [("1", old, 5), ("2", new, 7), ("3", old, 11), ("4", old, 11)]:
+        result = index.ask(question, version)
+        assert result["verdict"] == "SUFFICIENT_EVIDENCE"
+        assert result["claims"] == [{"text": text, "citation_id": "S1"}]
+        citation = result["citations"]["S1"]
+        assert citation["quote"] == text + "\n"
+        assert citation["start_line"] == citation["end_line"] == line
+        assert citation["reference"]["version"] == version
+        _replay_answer(index, result)
+    unclear = index.ask(question, "5")
+    assert unclear["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert not unclear["claims"] and not unclear["citations"] and not index.calls
+
+
 def test_unselected_release_headings_must_also_replay(index: Fixture, tmp_path: Path) -> None:
     policy = DEFAULT_POLICY.with_name("minilm-v3.json")
     index.config.write_text(index.config.read_text() + f'\n[evidence]\npolicy="{policy}"\n')

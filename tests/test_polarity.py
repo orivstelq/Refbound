@@ -6,6 +6,7 @@ import pytest
 
 from refbound.application import configured_policy
 from refbound.inputs import RefboundError
+from refbound.lifecycle import release_context
 from refbound.policy import DEFAULT_POLICY, Decision, Thresholds, decide
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import Relevance, RerankSettings
@@ -155,8 +156,74 @@ def test_lifecycle_policy_has_a_distinct_opt_in_fingerprint() -> None:
     model = RerankSettings(profile="minilm-v1")
     v2 = configured_policy(DEFAULT_POLICY.with_name("minilm-v2.json"), settings, model)
     v3 = configured_policy(DEFAULT_POLICY.with_name("minilm-v3.json"), settings, model)
-    assert v3.fingerprint() == "94fb9cc577e4645f1e295587f3bb93ca5c2199ed35fc8027abace0e964e9189e"
+    assert v3.fingerprint() == "3d629fd033972ce9d6b8fd18d833a825b77f4be03f45582c06fff356b9f00c08"
     assert replace(v3, decision_rules=v2.decision_rules) == v2
+
+
+@pytest.mark.parametrize(
+    "feature",
+    [
+        "Pending requests",
+        "**Pending** connections",
+        "[Future callbacks](api.md)",
+        "Next steps",
+        "Planned maintenance windows",
+    ],
+)
+def test_feature_inherits_nearest_release_even_when_ranked_second(feature: str) -> None:
+    older = passage(OLD, "1.0")
+    for parent, expected in [("2.0", ("1",)), ("2.2", ("0",)), ("Not yet released", ("0",))]:
+        newer = replace(
+            passage(NEW),
+            headings=(
+                SourceHeading("Changelog", 1, 1),
+                SourceHeading(parent, 2, 3),
+                SourceHeading(feature, 3, 5),
+            ),
+        )
+        assert decision(STATUS, older, newer, lifecycle=True).accepted == expected
+
+
+@pytest.mark.parametrize(
+    ("parent", "child", "expected"),
+    [
+        ("1.0", "2.0", "2.0"),
+        ("2.2", "Changes in 2.1", "2.1"),
+        ("Unreleased", "Release 2.0", "2.0"),
+        ("2.0", "Not yet released", "excluded"),
+        ("2.0", "**Not yet released:**", "excluded"),
+        ("2.0", "Breaking changes in the next release", "excluded"),
+        ("2.0", "Future releases", "excluded"),
+        ("2.0", "Release pending", "excluded"),
+        ("2.0", "2.2", "excluded"),
+        ("2.0", "Planned changes in 2.1", "excluded"),
+        ("2.0", "Release TBD", "unresolved"),
+        ("2.0", "2.1 (TBD)", "unresolved"),
+        ("2.0", "Changes from 1.0 to 2.1", "ambiguous"),
+        ("Only for local clients", "2.0", "ambiguous"),
+    ],
+)
+def test_explicit_child_context_overrides_ancestor(parent: str, child: str, expected: str) -> None:
+    source = replace(
+        passage(NEW),
+        headings=(
+            SourceHeading(parent, 1, 1),
+            SourceHeading(child, 2, 2),
+            SourceHeading("Pending requests", 3, 3),
+        ),
+    )
+    assert str(release_context(source)) == expected
+
+
+def test_unplaced_change_cannot_be_silently_skipped_or_promoted() -> None:
+    older = passage(OLD, "1.0")
+    undated = passage(NEW, "Release TBD")
+    for scores in [(9.0, 8.0), (9.0, 1.0)]:
+        result = decision(STATUS, older, undated, lifecycle=True, scores=scores)
+        assert not result.accepted and result.signals.score_margin is None
+    unrelated = passage(NEW.replace("cache_dirs", "cache_files"), "Release TBD")
+    assert decision(STATUS, older, unrelated, lifecycle=True).accepted == ("0",)
+    assert decision(STATUS, older, passage(OLD, "Release TBD"), lifecycle=True).accepted == ("0",)
 
 
 def test_lifecycle_before_selection_and_score_floor() -> None:
