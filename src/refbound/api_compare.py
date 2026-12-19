@@ -8,6 +8,7 @@ import griffe
 
 from refbound.api_store import (
     ApiCitation,
+    ApiInventory,
     ApiScope,
     check_inventory,
     citations,
@@ -19,7 +20,7 @@ from refbound.api_types import ANALYZER, Issue, Parameter, Symbol, import_name
 from refbound.database import connection, schema_version, transaction
 from refbound.inputs import RefboundError
 from refbound.resolution import Diagnostic, resolve_version
-from refbound.store import lookup_version
+from refbound.store import Binding, lookup_version
 
 _POS = {"positional_only", "positional_or_keyword"}
 _KEY = {"positional_or_keyword", "keyword_only"}
@@ -68,7 +69,11 @@ def _in_scope(name: str, prefix: str) -> bool:
 
 
 def _endpoint(
-    db: sqlite3.Connection, package: str, pin: str, name: str, checked: set[tuple[int, str]]
+    db: sqlite3.Connection,
+    package: str,
+    pin: str,
+    name: str,
+    inventories: dict[Binding, ApiInventory | None] | None = None,
 ) -> Endpoint:
     resolved = resolve_version(package, pin, None)
     if resolved.target is None:
@@ -87,7 +92,14 @@ def _endpoint(
         )
     scope = logical_scope(binding)
     try:
-        info = get_inventory(db, binding)
+        if inventories is not None and binding in inventories:
+            info = inventories[binding]
+        else:
+            info = get_inventory(db, binding)
+            if info is not None and info.analyzer == ANALYZER:
+                check_inventory(db, binding, info)
+            if inventories is not None:
+                inventories[binding] = info
         if info is None:
             return Endpoint(
                 pin,
@@ -112,12 +124,6 @@ def _endpoint(
                     Diagnostic("ANALYZER_INCOMPATIBLE", "API snapshot uses a different analyzer"),
                 ),
             )
-        # The transaction fixes the underlying source bytes. Only share successful
-        # inventory checks, never a logical version scope or a symbol citation.
-        key = (binding.snapshot_id, binding.package)
-        if key not in checked:
-            check_inventory(db, binding, info)
-            checked.add(key)
         if not _in_scope(name, info.import_package):
             return Endpoint(
                 pin,
@@ -464,12 +470,12 @@ def compare_many(
 ) -> list[Comparison]:
     """Read all endpoints from one committed SQLite snapshot."""
     names = [import_name(symbol) for symbol in symbols]
-    checked: set[tuple[int, str]] = set()
+    inventories: dict[Binding, ApiInventory | None] = {}
     reports = []
     with connection(database) as db, transaction(db):
         version = schema_version(db)
         for name in names:
-            before, after = (_endpoint(db, package, pin, name, checked) for pin in (old, new))
+            before, after = (_endpoint(db, package, pin, name, inventories) for pin in (old, new))
             changes = structural_changes(name, before, after)
             reports.append(Comparison(1, version, package, name, before, after, changes))
     return reports

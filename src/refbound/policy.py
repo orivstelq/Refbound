@@ -8,16 +8,20 @@ from hashlib import sha256
 from pathlib import Path
 
 from refbound.inputs import RefboundError
-from refbound.model_artifacts import RERANKER
+from refbound.lifecycle import current_status, release_context, status_question
+from refbound.polarity import _facet, scoped_polarity
 from refbound.ranking import RetrievalSettings
-from refbound.reranker import RERANKER_FINGERPRINT, RerankSettings
+from refbound.reranker import RerankSettings, reranker_fingerprint
 from refbound.resolution import Diagnostic
 from refbound.signals import FEATURE_VERSION, CandidateSignals
+from refbound.store import Citation
 
 POLICY_SCHEMA = 1
 RULES = (
     "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1"
 )
+SCOPED_RULES = RULES + "; scoped-polarity-v1"
+LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v7"
 DEFAULT_POLICY = Path(__file__).with_name("policies") / "m3-v1.json"
 
 
@@ -30,11 +34,15 @@ def digest_json(data: object) -> str:
 def retrieval_fingerprint(
     mode: str, settings: RetrievalSettings, reranking: RerankSettings, include_symbols: bool
 ) -> str:
+    parameters = asdict(reranking)
+    if reranking.profile == "m3-v1":
+        # The original configuration predates named profiles. Keep its digest stable.
+        del parameters["profile"]
     return digest_json(
         {
             "mode": mode,
             "retrieval": asdict(settings),
-            "reranker": asdict(reranking),
+            "reranker": parameters,
             "include_symbols": include_symbols,
             "candidate_assembly": "rrf-prefix-first-verified-citation-v1",
         }
@@ -92,7 +100,7 @@ def load_policy(path: Path) -> Calibration:
             type(policy.policy_schema_version) is not int
             or policy.policy_schema_version != POLICY_SCHEMA
             or policy.feature_version != FEATURE_VERSION
-            or policy.decision_rules != RULES
+            or policy.decision_rules not in (RULES, SCOPED_RULES, LIFECYCLE_RULES)
             or not all(
                 isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
                 for value in (
@@ -125,11 +133,13 @@ def load_policy(path: Path) -> Calibration:
     return policy
 
 
-def require_compatible(policy: Calibration, embedding: str, retrieval: str) -> None:
+def require_compatible(
+    policy: Calibration, embedding: str, retrieval: str, reranker: RerankSettings
+) -> None:
     if (
-        policy.reranker_artifact != RERANKER.repository
-        or policy.reranker_revision != RERANKER.revision
-        or policy.reranker_fingerprint != RERANKER_FINGERPRINT
+        policy.reranker_artifact != reranker.manifest.repository
+        or policy.reranker_revision != reranker.manifest.revision
+        or policy.reranker_fingerprint != reranker_fingerprint(reranker.manifest)
         or policy.embedding_fingerprint != embedding
         or policy.retrieval_fingerprint != retrieval
     ):
@@ -173,18 +183,46 @@ def decide(
     embedding_truncated: bool,
     thresholds: Thresholds,
     limit: int,
+    *,
+    scoped_sources: dict[str, Citation] | None = None,
+    resolve_lifecycle: bool = False,
 ) -> Decision:
-    top = rows[0].relevance.score if rows else None
-    margin = top - rows[1].relevance.score if top is not None and len(rows) > 1 else None
     query_truncated = embedding_truncated or any(row.relevance.query_truncated for row in rows)
-    passing = [
+    eligible = [
         row
         for row in rows
-        if row.relevance.score >= thresholds.score
-        and not row.warnings
-        and not row.relevance.passage_truncated
-        and row.explicit_symbol_present
+        if not row.warnings and not row.relevance.passage_truncated and row.explicit_symbol_present
     ]
+    excluded: set[str] = set()
+    if resolve_lifecycle and scoped_sources is not None and any(map(status_question, facets)):
+        # Keep undated notices in the eligible history for conflict checks,
+        # but never let them set the margin or supply evidence.
+        excluded = {
+            row.candidate_id
+            for row in rows
+            if release_context(scoped_sources[row.candidate_id]) in ("excluded", "unresolved")
+        }
+        rows = [row for row in rows if row.candidate_id not in excluded]
+    top = rows[0].relevance.score if rows else None
+    margin = top - rows[1].relevance.score if top is not None and len(rows) > 1 else None
+    passing = [
+        row
+        for row in eligible
+        if row.candidate_id not in excluded and row.relevance.score >= thresholds.score
+    ]
+    if scoped_sources is not None:
+        passing = scoped_polarity(passing, facets, scoped_sources)
+        if resolve_lifecycle:
+            # Decide applicability before the first covering row wins. A newer
+            # notice below the score floor can veto stale advice, never qualify.
+            history = {r.candidate_id: scoped_sources[r.candidate_id] for r in eligible}
+            for index, facet in enumerate(facets):
+                if status := status_question(facet):
+                    match = current_status(status, history)
+                    selected = match[0] if match else None
+                    passing = [
+                        _facet(row, index, float(row.candidate_id == selected)) for row in passing
+                    ]
     conflicts = {
         index
         for row in passing

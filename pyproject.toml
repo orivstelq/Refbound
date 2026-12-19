@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "refbound"
-version = "0.1.0"
+version = "0.2.0"
 description = "Exact-version documentation evidence and static Python API comparison"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -31,7 +31,7 @@ dependencies = [
 refbound = "refbound.cli:main"
 
 [tool.uv.build-backend]
-source-include = ["CHANGELOG.md", "docs/assets/**"]
+source-include = ["CHANGELOG.md", "SECURITY.md", "docs/assets/**", "docs/*.md"]
 
 [dependency-groups]
 dev = ["mypy", "pytest", "ruff"]

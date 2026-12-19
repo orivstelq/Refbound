@@ -17,13 +17,18 @@ from mcp import Client, StdioServerParameters
 
 _REQUIRED = {
     "refbound/cli.py",
+    "refbound/answer.py",
+    "refbound/generator.py",
     "refbound/audit.py",
+    "refbound/policies/minilm-v1.json",
     "refbound/mcp_server.py",
+    "refbound/call_gate.py",
+    "refbound/caller.py",
     "refbound/migrations/001.sql",
     "refbound/migrations/002.sql",
     "refbound/policies/m3-v1.json",
 }
-_VERSION = "0.1.0"
+_VERSION = "0.2.0"
 _FORBIDDEN = {
     ".cache",
     ".git",
@@ -117,11 +122,24 @@ async def _mcp(index: Path, citation: dict[str, Any], commit: str) -> None:
             "list_versions",
             "query_evidence",
             "compare_api",
+            "check_calls",
             "verify_citation",
         }
         rows = await client.call_tool("list_versions", {"package": "release-sample"})
         assert not rows.is_error
         assert rows.structured_content["versions"][0]["commit"] == commit
+        result = await client.call_tool(
+            "check_calls",
+            {
+                "package": "release-sample",
+                "from_version": "1",
+                "to_version": "2",
+                "import_package": "release_sample",
+                "source": "from release_sample import install\ninstall('a', proxies=None)\n",
+            },
+        )
+        assert not result.is_error and result.structured_content["verdict"] == "breaking"
+        assert result.structured_content["declarations"][0]["before"]["evidence"]
         reference = {"reference": citation["reference"], "quote": citation["quote"]}
         for release, status in (("1", "verified"), ("2", "invalid")):
             result = await client.call_tool(
@@ -216,6 +234,10 @@ def exercise(work: Path, dist: Path | None) -> None:
     )
     assert audit["summary"]["breaking_changes"] == 1
     assert audit["results"][0]["comparison"] == compared
+    missing = json.loads(
+        _refbound(*cfg, "ask", "release-sample", "widget", "--version", "3", "--json")
+    )
+    assert missing["verdict"] == "VERSION_UNAVAILABLE" and not missing["claims"]
     for citation in (original, compared["from"]["evidence"][0]):
         exported = work / "citation.json"
         exported.write_text(json.dumps(citation))
@@ -227,7 +249,7 @@ def exercise(work: Path, dist: Path | None) -> None:
     before = sha256(index.read_bytes()).digest()
     asyncio.run(_mcp(index, original, commits[0]))
     assert sha256(index.read_bytes()).digest() == before
-    print("Installed Refbound 0.1.0 passed schema 1/2, citation, comparison and stdio checks")
+    print(f"Installed Refbound {_VERSION} passed index, citation, audit, ask and stdio checks")
 
 
 def main() -> None:

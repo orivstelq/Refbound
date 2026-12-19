@@ -16,6 +16,20 @@ APPLICATION_ID = 0x52454642  # ASCII REFB
 MIGRATIONS = ("001.sql", "002.sql")
 BASE_SCHEMA_VERSION = 1
 SCHEMA_VERSION = len(MIGRATIONS)
+_BASE_TABLES = {
+    "repositories",
+    "snapshots",
+    "version_bindings",
+    "source_files",
+    "headings",
+    "chunks",
+    "occurrences",
+    "occurrence_fts",
+    "representations",
+    "embeddings",
+    "vector_entries",
+    "vector_coverage",
+}
 _API_TABLES = {"api_snapshots", "api_files", "api_symbols", "api_locations"}
 BUSY_SECONDS = 2.0
 
@@ -55,12 +69,20 @@ def schema_version(db: sqlite3.Connection) -> int:
         app_id != 0 or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
     ):
         raise RefboundError("unversioned database is not empty; select a new database path")
-    api_tables = {
+    if version == 0:
+        return version
+    required = (*_BASE_TABLES, *_API_TABLES)
+    placeholders = ",".join("?" for _ in required)
+    tables = {
         name
         for (name,) in db.execute(
-            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'api_%'"
+            f"SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ({placeholders})",
+            required,
         )
-    } & _API_TABLES
+    }
+    if not _BASE_TABLES.issubset(tables):
+        raise RefboundError("database is missing required Refbound base tables")
+    api_tables = _API_TABLES & tables
     if version == 2 and api_tables != _API_TABLES:
         raise RefboundError("database claims a schema newer than supported by its existing tables")
     if version == 1 and api_tables:

@@ -1,5 +1,7 @@
 """Shared local operations for the CLI and the read-only MCP boundary."""
 
+import json
+import math
 from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
@@ -26,6 +28,7 @@ def configured_policy(
         policy,
         REPRESENTATION.fingerprint(),
         retrieval_fingerprint("hybrid", retrieval, reranker, True),
+        reranker,
     )
     return policy
 
@@ -71,6 +74,33 @@ def comparison_payload(report: Comparison) -> dict[str, Any]:
     result["from"] = result.pop("before")
     result["to"] = result.pop("after")
     return result
+
+
+def decode_json(text: str) -> Any:
+    """Read one unambiguous JSON value at the local wire boundary."""
+
+    def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON object member")
+            result[key] = value
+        return result
+
+    value = json.loads(text, object_pairs_hook=unique_fields)
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str):
+            item.encode("utf-8")
+        elif isinstance(item, float) and not math.isfinite(item):
+            raise ValueError("nonfinite JSON number")
+    return value
 
 
 def citation_input(reference: object, quote: object) -> tuple[Reference, str]:

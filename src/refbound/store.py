@@ -6,7 +6,7 @@ import sqlite3
 from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from refbound.database import check_database, connection, schema_version, transaction
 from refbound.git_source import Snapshot, git_object_digest, prepare_snapshot, safe_source_path
@@ -18,7 +18,7 @@ from refbound.inputs import (
     exact_version,
     repository_key,
 )
-from refbound.markdown import Document, line_offsets, retrieval_text
+from refbound.markdown import Document, line_offsets, parse_document, retrieval_text
 
 if TYPE_CHECKING:
     from refbound.api_store import BuildResult
@@ -61,11 +61,31 @@ class Inventory:
 
 _BINDINGS = """
     SELECT b.package, b.version, b.snapshot_id, r.repository_key, s.commit_oid,
-           b.requested_ref, b.source_ref, b.provenance
+           b.requested_ref, b.source_ref, b.provenance, b.version_key
     FROM version_bindings b
     JOIN snapshots s ON s.id = b.snapshot_id
     JOIN repositories r ON r.id = s.repository_id
 """
+
+
+def _validate_version_key(package: str, version: str, key: str) -> None:
+    try:
+        canonical = exact_version(package, version)
+    except (InputError, TypeError) as error:
+        raise RefboundError("database contains an invalid version binding") from error
+    if (canonical.package, canonical.version, canonical.version_key) != (package, version, key):
+        raise RefboundError("database contains a noncanonical version binding")
+
+
+def _checked_binding(row: tuple[Any, ...]) -> Binding:
+    binding = Binding(*row[:-1])
+    _validate_version_key(binding.package, binding.version, row[-1])
+    repository_key(binding.repository)
+    if binding.provenance != "local_git_assertion" or not re.fullmatch(
+        r"(?:[0-9a-f]{40}|[0-9a-f]{64})", binding.commit
+    ):
+        raise RefboundError("database contains invalid snapshot provenance")
+    return binding
 
 
 def lookup_version(db: sqlite3.Connection, package: str, version: str) -> Binding | None:
@@ -74,7 +94,7 @@ def lookup_version(db: sqlite3.Connection, package: str, version: str) -> Bindin
         _BINDINGS + "WHERE b.package = ? AND b.version_key = ?",
         (target.package, target.version_key),
     ).fetchone()
-    return Binding(*row) if row else None
+    return _checked_binding(row) if row else None
 
 
 def list_versions(
@@ -93,7 +113,7 @@ def list_versions(
         + scope
         + "ORDER BY b.package, b.version_key LIMIT ?"
     )
-    return [Binding(*row) for row in db.execute(statement, args)]
+    return [_checked_binding(row) for row in db.execute(statement, args)]
 
 
 def _insert_document(db: sqlite3.Connection, snapshot_id: int, document: Document) -> None:
@@ -342,16 +362,7 @@ def inspect(db: sqlite3.Connection) -> Inventory:
         for package, version, key in db.execute(
             "SELECT package, version, version_key FROM version_bindings"
         ):
-            try:
-                canonical = exact_version(package, version)
-            except InputError as error:
-                raise RefboundError("database contains an invalid version binding") from error
-            if (canonical.package, canonical.version, canonical.version_key) != (
-                package,
-                version,
-                key,
-            ):
-                raise RefboundError("database contains a noncanonical version binding")
+            _validate_version_key(package, version, key)
         validate_vectors(db)
         stats = []
         for snapshot_id, repository, commit in db.execute(
@@ -446,7 +457,13 @@ class Citation:
 
 
 def citations(
-    db: sqlite3.Connection, scope: Binding, digest: str, limit: int, preferred: int | None
+    db: sqlite3.Connection,
+    scope: Binding,
+    digest: str,
+    limit: int,
+    preferred: int | None,
+    *,
+    verify_headings: bool = False,
 ) -> tuple[int, tuple[Citation, ...]]:
     """Validate and reconstruct the returned occurrences from original source bytes."""
     count = db.execute(
@@ -493,6 +510,18 @@ def citations(
         ):
             raise RefboundError("invalid source line span")
         chain = _citation_headings(db, file_id, heading_id, first, len(offsets))
+        if verify_headings:
+            limits = Limits()
+            document = parse_document(path, blob_oid, raw, limits, limits.chunks)
+            source_chain: list[SourceHeading] = []
+            for item in document.headings:
+                if item.line > first:
+                    break
+                while source_chain and source_chain[-1].level >= item.level:
+                    source_chain.pop()
+                source_chain.append(SourceHeading(item.title, item.level, item.line))
+            if chain != tuple(source_chain):
+                raise RefboundError("indexed headings differ from verified Markdown source")
         expected_heading = ""
         for heading in chain:
             expected_heading = _breadcrumb(expected_heading, heading.title)
@@ -597,7 +626,7 @@ def verify_citation(
         ).fetchone()
         if row is None:
             raise RefboundError("citation occurrence is missing from the requested snapshot")
-        _, (verified,) = citations(db, scope, ref.chunk_sha256, 1, row[0])
+        _, (verified,) = citations(db, scope, ref.chunk_sha256, 1, row[0], verify_headings=True)
         if verified.reference != ref or verified.quote != quote:
             raise RefboundError(
                 "citation fields or verbatim quote differ from the committed source"

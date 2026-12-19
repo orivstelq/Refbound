@@ -590,6 +590,7 @@ def verify_api_citation(
         raise RefboundError("API reference or requested exact version disagrees")
     name = import_name(ref.symbol)
     with connection(database) as db, transaction(db):
+        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 8 * 1024 * 1024)
         binding = lookup_version(db, package, version)
         if binding is None or (binding.repository, binding.commit) != (ref.repository, ref.commit):
             raise RefboundError("API citation has no matching exact snapshot")

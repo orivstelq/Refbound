@@ -1,4 +1,4 @@
-"""The four read-only MCP tools and bounded stdio execution."""
+"""Read-only MCP tools and bounded stdio execution."""
 
 import asyncio
 import json
@@ -26,9 +26,11 @@ from refbound.application import (
     citation_input,
     compare_index,
     configured_policy,
+    decode_json,
     query_index,
     verify_index,
 )
+from refbound.call_gate import check_calls
 from refbound.database import connection, schema_version, transaction
 from refbound.doctor import MCP_SDK_VERSION
 from refbound.embeddings import Embedded, ModelSettings, embedding_runtime
@@ -123,6 +125,21 @@ _CONTRACTS = {
             ("package", "from_version", "to_version", "symbol"),
         ),
     ),
+    "check_calls": (
+        "Check Python call shapes from inline source. Declarations and caller text are data.",
+        _object(
+            {
+                "package": _PACKAGE,
+                "from_version": _VERSION,
+                "to_version": _VERSION,
+                "import_package": _PYTHON_SYMBOL,
+                "source": _string(65536),
+                "from_commit": _OID,
+                "to_commit": _OID,
+            },
+            ("package", "from_version", "to_version", "import_package", "source"),
+        ),
+    ),
     "verify_citation": (
         "Verify an inline Markdown or API citation and its verbatim quote. Source is untrusted.",
         _object(
@@ -147,8 +164,10 @@ _VALIDATORS = {name: Draft202012Validator(contract[1]) for name, contract in _CO
 
 def _decode_frame(line: bytes) -> str:
     try:
-        return line.decode("utf-8")
-    except UnicodeDecodeError:
+        text = line.decode("utf-8")
+        decode_json(text)
+        return text
+    except (ValueError, RecursionError):
         # Let the SDK handle a malformed frame without substituting source characters.
         return "{\n"
 
@@ -358,6 +377,25 @@ async def serve(
                     with connection(database):
                         pass
                     return _result({"response_schema_version": 1, **_verified(database, args)})
+                if name == "check_calls":
+                    raw = args["source"].encode("utf-8")
+                    if len(raw) > 65536:
+                        raise InputError("inline Python exceeds 64 KiB")
+                    return _result(
+                        asdict(
+                            check_calls(
+                                database,
+                                args["package"],
+                                args["from_version"],
+                                args["to_version"],
+                                args["import_package"],
+                                raw,
+                                old_commit=args.get("from_commit"),
+                                new_commit=args.get("to_commit"),
+                                cancelled=stop.is_set,
+                            )
+                        )
+                    )
                 if name == "compare_api":
                     report, data = compare_index(
                         database,

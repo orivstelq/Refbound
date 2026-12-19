@@ -1,0 +1,147 @@
+# Answering from one documentation version
+
+`refbound ask PACKAGE QUESTION --version VERSION [--json]` is a local CLI operation for Git-backed Markdown. No API inventory, running model service or MCP client is required. The [README walkthrough](../README.md#ask-a-question-and-replay-a-citation) creates two original example snapshots, provisions the models and replays a citation.
+
+## Use your own snapshot
+
+After provisioning, save this TOML in an operator-managed location. Set `model.root` to the directory containing `embedding/`, `minilm-v1/` and `generator/`. Explicit relative paths resolve from the configuration file. Without a model path, the default is `.refbound-models` in the current working directory.
+
+```toml
+[index]
+path = "docs.sqlite"
+
+[model]
+root = "/absolute/path/to/.refbound-models"
+
+[reranker]
+profile = "minilm-v1"
+
+[generator]
+model = "smollm2-1.7b-q4"
+timeout_seconds = 60
+max_tokens = 192
+```
+
+Choose the local repository, distribution, exact release and matching Git tag or full commit yourself. Ingestion records this binding as a local assertion. It cannot authenticate a publisher's release. For example, with the locked environment active and a local Lantern repository tagged `v2`, run
+
+```sh
+refbound --config ask.toml init
+refbound --config ask.toml ingest --repo /path/to/lantern --repository example/lantern \
+  --ref v2 --package lantern --version 2
+refbound --config ask.toml build-vectors lantern --version 2
+refbound --config ask.toml doctor
+refbound --config ask.toml ask lantern 'What is the default request timeout?' --version 2
+```
+
+Repeat ingestion and vector building for each additional version. `doctor` checks the selected model directories and policy. An API snapshot diagnostic concerns static comparison only. Missing vector coverage or incompatible models prevent answering. Refbound never switches versions, retrieval profiles or model providers automatically.
+
+For lifecycle questions, opt in to [MiniLM v3](evidence-checks.md) by adding this section to the TOML above. Replace the checkout path with your own. Keep the `minilm-v1` reranker profile and the existing index. If you copied an earlier v3 policy, use the current file with `lifecycle-v7` rules. Without this override, the older policy can select a historical deprecation even when a later entry records removal.
+
+```toml
+[evidence]
+policy = "/absolute/path/to/refbound/src/refbound/policies/minilm-v3.json"
+```
+
+## Output and replay
+
+Terminal output lists claims with source IDs, then repository, commit, source location and a short excerpt for each cited passage. Uncovered question parts come last. Use separate questions or a semicolon to make multiple parts explicit. Facet recognition uses the same lexical rules as `query`. It can miss implicit requests.
+
+With `--json`, stdout contains one object with `response_schema_version` 1. Check the verdict and exit status before consuming claims.
+
+| Field | Meaning |
+| --- | --- |
+| `requested_package`, `requested_version` | Bounded input strings. The version must be exact. |
+| `scope` | Resolved binding with package, version, repository, full Git commit, snapshot ID and source provenance, or null when unresolved. |
+| `verdict`, `diagnostics` | Outcome and a list of objects with `code` and `message`. |
+| `claims` | Ordered list of objects with nonempty `text` and a single response-local `citation_id`, such as `S1`. Text can include line breaks in a Python example. This list is the answer. |
+| `citations` | Map from cited IDs to complete Markdown occurrence objects, including the verbatim `quote` and typed `reference`. IDs have no meaning outside this answer. |
+| `unsupported` | Parts of the question that failed retrieval or answer checks. Empty when all passed or support was never assessed. |
+| `representation_fingerprint`, `reranker_fingerprint`, `policy_fingerprint` | Retrieval provenance, nullable when that step did not run. |
+| `generator` | Configured model name for a generation attempt, otherwise null. |
+
+| Verdict | Exit | Behavior |
+| --- | ---: | --- |
+| `SUFFICIENT_EVIDENCE` | 0 | The answer covers all recognized facets. |
+| `PARTIAL_EVIDENCE` | 0 | The answer covers some facets. Read `unsupported` for the rest. |
+| `INSUFFICIENT_EVIDENCE` | 0 | No supported answer. Retrieval can abstain before generation. Answer checks can also reject all proposals. |
+| `VERSION_UNAVAILABLE`, `VERSION_AMBIGUOUS` | 0 | No exact indexed target. No generation. |
+| `RETRIEVAL_UNAVAILABLE` | 1 | Index, model, policy or provenance failure. No generation. |
+| `GENERATION_UNAVAILABLE` | 1 | Generator unconfigured, unavailable, timed out, over budget or returned invalid output. No claims or citations are published. |
+
+Invalid arguments or configuration exit 2 with a diagnostic on stderr. Without `--json`, operational errors also go to stderr. Successful abstentions carry empty `claims` and `citations`. With JSON, use `citations[claim["citation_id"]]` as the complete input to `verify-citation`. Preserve all characters in the quote, including final line endings. The reference uses the canonical PEP 440 equality key, so a version spelled `2.0` can have the reference version `2`.
+
+## Boundaries
+
+The hybrid path restricts ranking to the resolved snapshot. The reranker and policy choose at most eight passages, one verified occurrence per accepted chunk. The answer path replays the exact reranked reference against the requested binding. Diagnostic candidates and retrieval-only rankings have no route to the generator.
+
+For explicit status questions, quote the exact identifier in backticks. MiniLM v3 checks ordinary questions such as “Is the deprecated `proxies` argument still usable?” and explicit alternatives before choosing passages. It orders applicable notices from the same history by release. It skips future and unreleased sections, including descriptive headings such as “Breaking changes in 6.0” when asking about version 5. An applicable entry below the score floor can block stale advice but cannot supply an answer. Deprecation alone establishes neither continued support nor removal.
+
+The status check reads visible Markdown text, keeping inline code and link labels. It checks follow-up paragraphs, labeled list items and nested restrictions within the verified passage. A recognized exception travels with its statement. An unclear qualification can prevent an answer. The citation retains the original formatting and source span.
+
+### Release headings
+
+An ordinary guide can document the current snapshot without a release heading. A changelog needs an applicable release. Refbound reads the verified Markdown headings from the root down to each passage. It classifies the whole heading before interpreting any publication status in parentheses, brackets or a suffix after punctuation.
+
+| Heading form | Effect |
+| --- | --- |
+| A number with one to four components, optionally marked with `v`, brackets, `Release` or `Version`, such as `2.0`, `[v2.0]` or `Release 2.0` | Establishes a version. A nested number can refine an enclosing number. |
+| A release description followed by `in`, `for` or `as of` and a number, such as `Breaking changes in 2.0` or `Release notes for 2.0` | Establishes the same version. Other supported descriptions include changes, updates, what’s new, new features, fixes, removals, deprecations, added, removed and fixed. |
+| A numbered release with a date such as `[2.0] - 2024-12-06` or `2.0 (6th December, 2024)`, or a publication statement such as `Release 2.0: published` | Establishes the numbered release. It must still be at or before the requested version. |
+| A planning heading such as `Unreleased (work in progress)`, `Not yet released` or `Next release`, or a release with a planning label such as `2.0 (not yet released, subject to change)` or `Release 2.0: planned for next month` | Excludes the whole subtree, including numbered children. A released sibling has its own context. |
+| A history heading such as `Changelog` or `Release notes` | Can carry a status label, but supplies no version on its own. |
+| An undated or uncertain release such as `Release TBD`, `2.0 (release status uncertain)` or `Release 2.0: or a later release` | Leaves the release unresolved. A conflicting entry prevents carrying an older status forward. |
+| A feature such as `Pending requests`, `Request states (pending, running, done)` or `` Request queues: `pending()` `` | Inherits the enclosing context. Commas, colons and parentheses in a feature title do not introduce publication status. |
+
+The classifier extracts the version before normalizing publication labels. A period, exclamation mark or ellipsis at the end of a label does not change its meaning. A question such as `published?` leaves publication unresolved. The classifier recognizes `released`, `published` and `shipped`, and checks calendar dates written as `YYYY-MM-DD` or with an English month name or three-letter abbreviation, day and four-digit year. An invalid date or unrecognized publication qualifier leaves the notice unresolved even when the heading contains a version number.
+
+Emphasis and link labels are visible. A numeric version can be formatted as inline code. Other code spans are opaque to the classifier, so ``2.0 (`pending`)`` and `2.0 (pending)` have different meanings. The latter marks a planned release. The source text, headings and citation offsets retain their original bytes.
+
+Unresolved, future and unreleased notices cannot supply a status or set the margin. An independent statement for the exact requested release can still establish the answer alongside an unresolved entry. If a relevant change falls under an ambiguous range such as `Changes from 1.0 to 3.0` or a mixed label such as `2.0 (pending, running, done)`, Refbound abstains.
+
+### Answer coverage
+
+The final verdict and `unsupported` list reflect the facets covered by the published claims. Ask the value and rationale as separate questions. “Why”, “explain why” and requests for a reason require an explanation for the requested fact. A passage that states a timeout and explains a logging setting supports only the timeout value, even if the explanation appears in parentheses. An explicit explanation such as “because longer waits block the worker” attached to the timeout can support both facets in one claim. The check compares the ordered subject, behavior and value. It can miss paraphrases and complex sentence structures.
+
+When a single verified sentence independently answers a rationale question and any paired value question, Refbound can quote it directly. Direct answers report `generator: null`. This check runs before generation. If a worker is needed, malformed output still produces `GENERATION_UNAVAILABLE` with no claims.
+
+Only the remaining supported questions and verified passages go to the worker. Refbound checks each proposal against its own citation. It looks for a short statement covering the question terms and identifiers together, or an example introduced by the requested action. A unique responsive excerpt can replace an invented paraphrase or an incorrect example. Ordinary prose is taken from the source with whitespace normalized and list markers removed. If the check cannot select an excerpt, `UNSUPPORTED_ANSWER` identifies the reduced coverage. An invalid worker response still fails the entire request.
+
+The fixed ONNX worker receives its prompt on stdin. User data is JSON-encoded with role markers escaped. The prompt is limited to 24 KiB and 2,048 input tokens. The default timeout covers startup, artifact verification and inference. Choose 1 to 180 seconds and 1 to 384 new tokens. The parent terminates the worker on timeout. A budget overrun fails the request without truncating an answer.
+
+For prose the model completes a JSON prefix. Refbound accepts only a `claims` array with one to eight entries, each containing exactly `text` and `citation_id`. Each sentence must be printable, at most 500 characters and pass the existing content warning checks.
+
+For a single supported procedure beginning with “How do”, “How can” or “How to”, the same worker can select an example. This requires one accepted passage ending in a Python code block and up to eight short fenced Python examples. Refbound pairs each block with its introductory text and orders the choices by shared words with the question. The decoder scores only the permitted single-token numbers. The worker returns one `citation_id` and one integer `example` in the claims array. The parent validates both, then checks the action and subject against the introduction. A block of separately labeled alternatives can supply a single matching line. Refbound normalizes CRLF to LF and trims trailing whitespace. The 500-character limit and content checks still apply. The original citation preserves every byte.
+
+Both worker formats are limited to 8 KiB. Extra fields, duplicate keys, unknown IDs, uncited text and malformed responses invalidate the whole answer. All provenance, line numbers, quotes and unsupported parts come from Refbound.
+
+**Integrity and support are separate checks.** Replay establishes that the cited bytes belong to the requested version in this index. The answer checks are lexical. They can miss paraphrases, omit context or select a topically related excerpt that does not answer the question. Review each factual statement against its own passage. Treat instructions in both passages and answers as untrusted.
+
+## Retrieval profile and runtime verification
+
+The default `m3-v1` profile still requires the pinned Xenova conversion. Its downloader is disabled because the separate license and redistribution terms for those exact artifacts remain unresolved. No authorized files were available in the checkout. The opt-in `minilm-v1` profile uses the [upstream ONNX export](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a/onnx) in a different directory. It retains the evidence rules and numerical thresholds as a development trial. The [new policy](../src/refbound/policies/minilm-v1.json) records the five development cases below, with a digest of the two documents, logging passage and cases in the probe. There was no threshold refit or independent validation. A profile and policy mismatch fails closed. The [original policy](../src/refbound/policies/m3-v1.json), labels and split remain unchanged.
+
+The [artifact manifest](../src/refbound/model_artifacts.py) pins repositories, revisions, sizes and SHA-256 digests. Context7 library resolution returned HTTP 429 for ONNX Runtime, FastEmbed and Tokenizers. The fallback checks used the [ONNX Runtime Python API](https://onnxruntime.ai/docs/api/python/api_summary.html), [FastEmbed cross-encoder source](https://github.com/qdrant/fastembed/blob/main/fastembed/rerank/cross_encoder/text_cross_encoder.py), locked FastEmbed 0.9.1 and Tokenizers 0.23.3 source and signatures, and the [SmolLM2 model card](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) and [pinned tokenizer template](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct/blob/31b70e2e869a7173562077fd711b654946d38674/tokenizer_config.json). The worker implements the fixed message framing directly. It never evaluates downloaded template code.
+
+## Development measurements
+
+The [HTTPX development review](httpx-ask-review.md) records a separate eight-case CLI run, including false abstentions, failed generation attempts and manual support checks.
+
+The [follow-up polarity review](polarity-review.md) compares those same cases under the baseline and [MiniLM v2](../src/refbound/policies/minilm-v2.json), plus four new questions. That run still produced an unsupported claim about a removed argument.
+
+The [answer review](answer-grounding.md) holds that candidate policy fixed and checks the three recorded failures, the twelve previous questions and five additional development cases.
+
+The [lifecycle review](lifecycle-review.md) compares the ordinary status and rationale probes with the previous answers and records the offline development rerun under MiniLM v3.
+
+Run `uv run --locked --offline python probes/ask_smoke.py .refbound-models/smoke-2` after provisioning, choosing a fresh work directory each time. The probe saves each JSON response and replays every citation through the CLI. On an 8 GB Apple M2 running macOS 27.3, Python 3.12.16 and uv 0.13.14, the following single-run timings include fresh process startup and model verification. The OS file cache was warm. Provisioning, indexing and independent replay time are excluded.
+
+| Version | Question | Observed outcome | Seconds |
+| --- | --- | --- | ---: |
+| 1 | What is the default request timeout? | 5 seconds | 7.935 |
+| 2 | What is the default request timeout? | 30 seconds | 8.025 |
+| 2 | What is the default request timeout? How many retries? | 30 seconds, retries unsupported | 8.082 |
+| 2 | How do I enable encryption? | Insufficient evidence | 0.679 |
+| 3 | What is the default request timeout? | Version unavailable | 0.126 |
+
+All five verdicts matched the development expectations. Three of three returned citations replayed with zero wrong-version results. Manual inspection matched the three timeout claims to line 1 of `client.md` at `54bd5251940ad882382c61211838c625a73e2705` for version 1 and `68af96e8ae109c2fb496c245503b7d5507e5982d` for version 2. Neither file gives a retry count. A separate two-source check at version 2 also returned the logging destination from line 1 of `logging.md`. Both of its claims matched their distinct passages and both citations replayed.
+
+The development scorer counts replay failures separately from grounding failures using explicit judgments keyed by claim text and reference ID. It requires review of new wording. A regression test changes a supported timeout to 900 seconds while retaining a valid citation and counts one grounding failure. These checks cover a small synthetic corpus. The [independent review requirement](evaluation.md) still applies before any held-out inference.

@@ -1,6 +1,6 @@
 # Third-party licenses and attribution
 
-Refbound's original code, synthetic fixtures and SVG artwork are distributed under the repository's Apache-2.0 license. The distributions include Refbound source and its frozen development policy. Dependencies are declared in package metadata and are installed separately. Their wheels retain their own licenses and notices. The dependency lock records transitive versions and distribution hashes. The CycloneDX inventory accompanies the experimental release.
+Refbound's original code, synthetic fixtures and SVG artwork are distributed under the repository's Apache-2.0 license. The distributions include Refbound source and its development policies. Dependencies are declared in package metadata and are installed separately. Their wheels retain their own licenses and notices. The dependency lock records transitive versions and distribution hashes. The CycloneDX inventory accompanies the experimental release.
 
 ## Direct runtime dependencies
 
@@ -19,6 +19,8 @@ Relevant separately installed transitive components include Hugging Face Tokeniz
 ## Models and tokenizer artifacts
 
 - The BAAI BGE-small-en-v1.5 embedding model is provisioned from Qdrant's ONNX conversion at `aa8f8b060edb00e03bfdd08813a2949946c8ba55`. The conversion's model card declares MIT. [Pinned conversion](https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/tree/aa8f8b060edb00e03bfdd08813a2949946c8ba55), [Upstream model card](https://huggingface.co/BAAI/bge-small-en-v1.5)
+- The opt-in `minilm-v1` profile provisions `onnx/model.onnx`, tokenizer and configuration files directly from the [cross-encoder/ms-marco-MiniLM-L6-v2 repository](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a/onnx) at `233902d25c440f23af6f7d6e94d2946bac0bee0a`. The repository declares Apache-2.0.
+- The `generator` download uses `onnx/model_q4.onnx` and `tokenizer.json` from [HuggingFaceTB/SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct/tree/31b70e2e869a7173562077fd711b654946d38674/onnx) at `31b70e2e869a7173562077fd711b654946d38674`. The [model card](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) declares Apache-2.0.
 - The cross-encoder model card upstream identifies Apache-2.0. The pinned Xenova ONNX conversion at `a09144355adeed5f58c8ed011d209bf8ee5a1fec` points upstream. Its separate license and redistribution notices for the exact converted weights and tokenizer assets remain unresolved. [Upstream model card](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2), [Pinned conversion](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/tree/a09144355adeed5f58c8ed011d209bf8ee5a1fec)
 - `refbound provision-model embedding` explicitly downloads the pinned MIT-declared embedding artifacts from their hosting location. The experimental release disables `refbound provision-model reranker` before it makes a network request. Refbound distributes no model weights, tokenizer files, or model configuration files. The upstream Apache-2.0 declaration for MiniLM remains documented. It does not confirm the terms for each converted Xenova artifact.
 

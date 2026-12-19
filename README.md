@@ -3,7 +3,7 @@
   <img src="docs/assets/refbound.svg" width="300" alt="Refbound">
 </picture>
 
-**Evidence, bound to version.** Refbound retrieves citable documentation for an exact Python package version and compares static API declarations across releases.
+Refbound answers questions from the Markdown documentation of an exact Python package version. It also retrieves citable passages and compares static API declarations across releases.
 
 **Experimental software.** Evaluation labels were assistant-authored from pinned source material. Independent human review is pending. The evidence policy is development-calibrated, and held-out evaluation has not been performed. Citation integrity does not establish semantic entailment. Static API comparison does not establish behavioral compatibility. [Experimental publication policy](docs/release-readiness.md)
 
@@ -49,7 +49,48 @@ Version 2 removes the `old` keyword from `removed_named` and drops `disappears`.
 
 Exit 0 means the audit completed, even when it found breaks. Check `summary.breaking_changes` and `summary.needs_review` separately. [Audit statuses, limits and the HTTPX walkthrough](docs/upgrade-audit.md)
 
-For your own corpus, ingest a specific local repo and ref with `ingest --repo … --repository namespace/name --ref … --package … --version …`. The CLI also provides `init`, `list`, `inspect`, `provision-model`, `build-vectors`, `build-api`, `query`, `compare`, `audit`, `verify-citation`, `doctor`, and `mcp`. See [local ingestion and model preparation](docs/m5-verification.md#offline-workflow).
+## Model-free query example
+
+This synthetic workflow creates two local Git snapshots and a temporary index. It requires no model assets or third-party corpus.
+
+```sh
+work=$(mktemp -d)
+uv run --locked --offline python probes/m5_mcp.py "$work" --rounds 1
+uv run --locked --offline refbound --db "$work/example.sqlite" doctor
+uv run --locked --offline refbound --db "$work/example.sqlite" \
+  query prism 'prism lamp glow' --version 2 --mode bm25
+```
+
+## Ask a question and replay a citation
+
+After installation, run these commands from the checkout. Provisioning downloads about 1.57 GB of [pinned artifacts](THIRD_PARTY_NOTICES.md#models-and-tokenizer-artifacts) to the ignored `.refbound-models/` directory. Inference runs locally on CPU.
+
+```sh
+uv run --locked refbound provision-model embedding
+uv run --locked refbound provision-model minilm-v1
+uv run --locked refbound provision-model generator
+work=$(mktemp -d .refbound-models/ask.XXXXXX)
+uv run --locked --offline python probes/ask_smoke.py "$work"
+uv run --locked --offline refbound --config "$work/ask.toml" \
+  ask lantern 'What is the default request timeout? How many retries?' --version 2
+```
+
+The probe creates two Git commits, runs `init`, `ingest` and `build-vectors`, then tests `ask` and `verify-citation`. Its TOML selects the separate `minilm-v1` development profile and the `smollm2-1.7b-q4` generator. Version 1 says 5 seconds. Version 2 says 30 seconds and leaves the retry count unsupported.
+
+Use `--json` for automation. Each claim points to an entry in `citations`. Replay that entry unchanged against the same index and version.
+
+```sh
+uv run --locked --offline refbound --config "$work/ask.toml" \
+  ask lantern 'What is the default request timeout?' --version 2 --json > "$work/answer.json"
+uv run --locked --offline python -c \
+  'import json,sys; a=json.load(sys.stdin); print(json.dumps(a["citations"][a["claims"][0]["citation_id"]]))' \
+  < "$work/answer.json" | uv run --locked --offline refbound --config "$work/ask.toml" \
+  verify-citation lantern --version 2 -
+```
+
+Replay checks the version and original quote. Read the passage to judge whether it supports the generated claim. [Index your own snapshot, configure limits and interpret JSON](docs/ask.md)
+
+For questions about deprecated or removed options, [enable the experimental MiniLM v3 policy](docs/ask.md#use-your-own-snapshot). It checks release order before selecting a notice. Earlier policies can return a stale deprecation entry from the same snapshot.
 
 ## Exact-version evidence query
 
@@ -67,18 +108,30 @@ uv run --locked --offline refbound --db "$httpx_index" \
   verify-citation httpx --version 0.28.1 citation.json
 ```
 
-## HTTPX compatibility example
+## Check your call sites
 
-With both API snapshots built from the approved commits, audit four symbols in one call. The target signature of `httpx.Client` drops the `app` and `proxies` keywords. The same removals are present in `httpx.AsyncClient`. Each side cites its own source. Structural comparison works without inference models.
+The 0.2.0 candidate can check a Python file against two static API snapshots. For example, it identifies an existing call to `httpx.Client(proxies=...)` that binds at 0.27.2 and fails at 0.28.1. The report includes exact declaration citations and preserves uncertainty about dynamic calls. Use the [call-site guide](docs/check-calls.md) to run the CLI or MCP workflow.
 
 ```sh
+refbound --db "$httpx_index" check-calls httpx 0.27.2 0.28.1   --import-package httpx caller.py
+```
+
+The optional `bm25-scoped` search mode uses only the requested snapshot's lexical statistics. This removes a ranking dependency on other indexed releases. It is retrieval-only and builds a bounded scratch FTS index per query. [Development benchmark](docs/development-benchmark.md)
+
+## HTTPX compatibility example
+
+With both API snapshots built from the approved commits, compare `httpx.Client`. Its `app` and `proxies` keywords were removed in the target signature. The same removals are present in `httpx.AsyncClient`. Each side cites its own source. Use `audit` for a batch of up to 32 public names. Structural comparison works without inference models.
+
+```sh
+uv run --locked --offline refbound --db "$httpx_index" \
+  compare httpx 0.27.2 0.28.1 httpx.Client
 uv run --locked --offline refbound --db "$httpx_index" \
   audit httpx 0.27.2 0.28.1 httpx.Client httpx.AsyncClient httpx.Timeout httpx.main
 ```
 
 ## MCP integration
 
-The local server exposes `list_versions`, `query_evidence`, `compare_api`, and `verify_citation` over stdio. Its client cannot change the configured index or model paths. Copy the [example configuration](docs/refbound.example.toml) to an operator-managed location. Relative paths resolve from that file.
+The local server exposes `list_versions`, `query_evidence`, `compare_api`, `check_calls`, and `verify_citation` over stdio. Its client cannot change the configured index or model paths. Copy the [example configuration](docs/refbound.example.toml) to an operator-managed location. Relative paths resolve from that file.
 
 ```sh
 /absolute/path/to/refbound/.venv/bin/refbound --config /absolute/path/to/refbound.toml mcp

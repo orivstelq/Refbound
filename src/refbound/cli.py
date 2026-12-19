@@ -5,23 +5,36 @@ import asyncio
 import json
 import os
 import sqlite3
+import stat
 import sys
 import tomllib
 from dataclasses import asdict, dataclass, replace
 from importlib.metadata import version
 from pathlib import Path
 
+from refbound.answer import ask_index, render
 from refbound.api_store import ApiLimits, build_api
-from refbound.application import Reference, citation_input, compare_index, query_index, verify_index
+from refbound.application import (
+    Reference,
+    citation_input,
+    compare_index,
+    decode_json,
+    query_index,
+    verify_index,
+)
 from refbound.audit import MAX_SYMBOLS, audit_index
+from refbound.call_gate import check_calls
+from refbound.caller import MAX_CALLER_BYTES
 from refbound.database import connection, initialize, schema_version
 from refbound.embeddings import REPRESENTATION, ModelSettings, embedding_runtime
+from refbound.generator import GeneratorSettings
 from refbound.inputs import InputError, Limits, RefboundError
 from refbound.materialize import materialize
-from refbound.model_artifacts import EMBEDDING, RERANKER, provision
+from refbound.model_artifacts import MODELS, provision
 from refbound.policy import DEFAULT_POLICY
 from refbound.ranking import RetrievalSettings, symbol_score
 from refbound.reranker import RerankSettings, reranking_runtime
+from refbound.resolution import resolve_version
 from refbound.retrieval import TrustRun, query
 from refbound.store import ingest, inspect, list_versions
 
@@ -38,6 +51,7 @@ class Settings:
     policy: Path
     api: ApiLimits
     api_root: str | None
+    generator: GeneratorSettings | None
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -49,6 +63,7 @@ def _settings(args: argparse.Namespace) -> Settings:
     policy = DEFAULT_POLICY
     api = ApiLimits()
     api_root = None
+    generator = None
     if args.config is not None:
         try:
             with args.config.open("rb") as file:
@@ -58,9 +73,19 @@ def _settings(args: argparse.Namespace) -> Settings:
             data = tomllib.loads(raw.decode("utf-8"))
         except (OSError, ValueError) as error:
             raise InputError(f"cannot read configuration: {error}") from error
-        if data.keys() - {"index", "limits", "model", "retrieval", "reranker", "evidence", "api"}:
+        if data.keys() - {
+            "index",
+            "limits",
+            "model",
+            "retrieval",
+            "reranker",
+            "evidence",
+            "api",
+            "generator",
+        }:
             raise InputError(
-                "use [index], [limits], [model], [retrieval], [reranker], [evidence], or [api]"
+                "use [index], [limits], [model], [retrieval], [reranker], "
+                "[evidence], [generator], or [api]"
             )
         index = data.get("index", {})
         if not isinstance(index, dict) or index.keys() - {"path"}:
@@ -107,10 +132,16 @@ def _settings(args: argparse.Namespace) -> Settings:
                 raise InputError("model.root must be a nonempty path string")
             model_options["root"] = args.config.parent / Path(root)
         try:
+            if "generator" in data:
+                if not isinstance(data["generator"], dict):
+                    raise InputError("[generator] must be a TOML table")
+                generator = GeneratorSettings(**data["generator"])
             limits = Limits(**overrides)
             model = ModelSettings(**model_options)
             retrieval = RetrievalSettings(**retrieval_options)
             reranker = RerankSettings(**rerank_options)
+            if "policy" not in evidence:
+                policy = DEFAULT_POLICY.with_name(f"{reranker.profile}.json")
             api = ApiLimits(**api_options)
         except TypeError as error:
             raise InputError(f"invalid configuration setting: {error}") from error
@@ -125,6 +156,7 @@ def _settings(args: argparse.Namespace) -> Settings:
         policy,
         api,
         api_root,
+        generator,
     )
 
 
@@ -153,22 +185,27 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("inspect", help="verify integrity and show snapshot statistics")
     commands.add_parser("doctor", help="report offline index, model, policy and MCP readiness")
     commands.add_parser("mcp", help="serve read-only evidence and API tools over stdio")
-    models = commands.add_parser(
-        "provision-model", help="download and verify the pinned embedding model"
-    )
-    models.add_argument("kind", nargs="?", choices=("embedding", "reranker"), default="embedding")
+    models = commands.add_parser("provision-model", help="download and verify a pinned local model")
+    models.add_argument("kind", nargs="?", choices=tuple(MODELS), default="embedding")
     vectors = commands.add_parser(
         "build-vectors", help="activate vectors for one exact indexed version"
     )
     vectors.add_argument("package")
     vectors.add_argument("--version", required=True)
+    ask = commands.add_parser("ask", help="answer from accepted evidence at one exact version")
+    ask.add_argument("package")
+    ask.add_argument("question")
+    ask.add_argument("--version", required=True)
+    ask.add_argument("--json", action="store_true", help="emit a replayable JSON answer")
     search = commands.add_parser("query", help="rank candidates within one resolved version")
     search.add_argument("package")
     search.add_argument("question")
     search.add_argument("--version")
     search.add_argument("--lockfile", type=Path)
     search.add_argument("--symbol")
-    search.add_argument("--mode", choices=("bm25", "dense", "hybrid"), default="hybrid")
+    search.add_argument(
+        "--mode", choices=("bm25", "bm25-scoped", "dense", "hybrid"), default="hybrid"
+    )
     search.add_argument("--limit", type=int)
     search.add_argument(
         "--retrieval-only", action="store_true", help="return the M2 candidate ranking"
@@ -196,6 +233,16 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also find version-scoped migration and release references",
     )
+    calls = commands.add_parser(
+        "check-calls", help="check direct written calls against two versions"
+    )
+    calls.add_argument("package")
+    calls.add_argument("from_version")
+    calls.add_argument("to_version")
+    calls.add_argument("--import-package", required=True)
+    calls.add_argument("--from-commit")
+    calls.add_argument("--to-commit")
+    calls.add_argument("source", help="regular UTF-8 Python file or - for stdin")
     audit = commands.add_parser("audit", help="review public symbols across two exact versions")
     audit.add_argument("package")
     audit.add_argument("from_version")
@@ -210,7 +257,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _citation_input(name: str) -> tuple[Reference, str]:
+def _citation_input(name: str) -> tuple[Reference, str, dict[str, object]]:
     try:
         if name == "-":
             raw = sys.stdin.buffer.read(524289)
@@ -222,12 +269,28 @@ def _citation_input(name: str) -> tuple[Reference, str]:
                 raw = source.read(524289)
         if len(raw) > 524288:
             raise InputError("citation input exceeds 512 KiB")
-        supplied = json.loads(raw)
-        return citation_input(supplied["reference"], supplied["quote"])
+        supplied = decode_json(raw.decode("utf-8"))
+        ref, quote = citation_input(supplied["reference"], supplied["quote"])
+        return ref, quote, supplied
     except (OSError, TypeError, ValueError, KeyError, AttributeError, RecursionError) as error:
         raise InputError(
             "provide an exported citation object with its reference and quote"
         ) from error
+
+
+def _call_source(name: str) -> bytes:
+    maximum = MAX_CALLER_BYTES
+    if name == "-":
+        raw = sys.stdin.buffer.read(maximum + 1)
+    else:
+        fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise InputError("caller input must be a regular file or stdin")
+            raw = source.read(maximum + 1)
+    if len(raw) > maximum:
+        raise InputError("caller input exceeds 128 KiB")
+    return raw
 
 
 def _migration_documentation(
@@ -302,7 +365,12 @@ def main(argv: list[str] | None = None) -> int:
             from refbound.doctor import doctor
 
             result = doctor(
-                db_path, settings.model, settings.policy, settings.retrieval, settings.reranker
+                db_path,
+                settings.model,
+                settings.policy,
+                settings.retrieval,
+                settings.reranker,
+                check_generator=settings.generator is not None,
             )
             if result["database"]["status"] != "ready":
                 exit_code = 1
@@ -322,13 +390,16 @@ def main(argv: list[str] | None = None) -> int:
             )
             result = asdict(binding)
         elif args.command == "provision-model":
-            manifest = RERANKER if args.kind == "reranker" else EMBEDDING
+            manifest = MODELS[args.kind]
             provision(manifest, settings.model.root.resolve() / args.kind)
             result = {
                 "artifact_revision": manifest.revision,
                 "files": len(manifest.files),
-                "representation_fingerprint": REPRESENTATION.fingerprint(),
             }
+            if args.kind == "embedding":
+                result["representation_fingerprint"] = REPRESENTATION.fingerprint()
+            else:
+                result["artifact"] = manifest.repository
         elif args.command == "build-vectors":
             with embedding_runtime(settings.model) as embedder:
                 result = asdict(
@@ -340,6 +411,24 @@ def main(argv: list[str] | None = None) -> int:
                         embedder.embed,
                     )
                 )
+        elif args.command == "ask":
+            answer = ask_index(
+                db_path,
+                args.package,
+                args.question,
+                args.version,
+                settings.model,
+                settings.retrieval,
+                settings.reranker,
+                settings.policy,
+                settings.generator,
+            )
+            failed = answer.verdict in {"RETRIEVAL_UNAVAILABLE", "GENERATION_UNAVAILABLE"}
+            if not args.json:
+                print(render(answer), file=sys.stderr if failed else sys.stdout)
+                return int(failed)
+            result = asdict(answer)
+            exit_code = int(failed)
         elif args.command == "query":
             retrieval_only = args.retrieval_only or args.mode != "hybrid"
             if retrieval_only and (args.policy is not None or args.diagnostic_candidates):
@@ -424,10 +513,34 @@ def main(argv: list[str] | None = None) -> int:
                 endpoint.completeness == "invalid" for endpoint in (report.before, report.after)
             ):
                 exit_code = 1
+        elif args.command == "check-calls":
+            call_report = check_calls(
+                db_path,
+                args.package,
+                args.from_version,
+                args.to_version,
+                args.import_package,
+                _call_source(args.source),
+                old_commit=args.from_commit,
+                new_commit=args.to_commit,
+            )
+            result = asdict(call_report)
+            exit_code = {"breaking": 3, "inconclusive": 4, "binds-both": 0}[call_report.verdict]
         elif args.command == "verify-citation":
             try:
-                ref, quote = _citation_input(args.citation)
-                result = verify_index(db_path, args.package, args.version, ref, quote)
+                ref, quote, supplied = _citation_input(args.citation)
+                # Replay the same exact pin spellings as query, ask and MCP.
+                target = resolve_version(args.package, args.version, None).target
+                if target is None:
+                    raise InputError("provide a valid package name and an exact PEP 440 version")
+                result = verify_index(db_path, target.package, target.version, ref, quote)
+                verified = result["citation"]
+                for name, value in supplied.items():
+                    # Compare JSON types, including booleans vs integers and arrays vs tuples.
+                    if name not in verified or json.dumps(value, sort_keys=True) != json.dumps(
+                        verified[name], sort_keys=True
+                    ):
+                        raise RefboundError("supplied citation fields differ from verified source")
             except InputError as error:
                 result = {
                     "citation_status": "invalid",

@@ -11,7 +11,10 @@ from typing import Literal
 from refbound.database import BASE_SCHEMA_VERSION, connection, schema_version, transaction
 from refbound.embeddings import REPRESENTATION, Embedded
 from refbound.inputs import InputError, Limits, RefboundError
+from refbound.lifecycle import status_question
 from refbound.policy import (
+    LIFECYCLE_RULES,
+    SCOPED_RULES,
     Calibration,
     DecisionSignals,
     decide,
@@ -28,8 +31,9 @@ from refbound.ranking import (
     symbol_score,
     weighted_rrf,
 )
-from refbound.reranker import RERANKER_FINGERPRINT, Relevance, RerankSettings, Score
+from refbound.reranker import Relevance, RerankSettings, Score, reranker_fingerprint
 from refbound.resolution import Diagnostic, resolve_version
+from refbound.scoped_bm25 import ScopeBudgetExceeded, scoped_matches
 from refbound.signals import candidate_signals, facets, reranker_input, warnings
 from refbound.store import Binding, Citation, citations, lookup_version
 from refbound.vectors import (
@@ -40,7 +44,7 @@ from refbound.vectors import (
     validate_partition,
 )
 
-Mode = Literal["hybrid", "bm25", "dense"]
+Mode = Literal["hybrid", "bm25", "bm25-scoped", "dense"]
 RESPONSE_SCHEMA_VERSION = 2
 
 
@@ -270,8 +274,10 @@ def query(
     migration_docs: bool = False,
 ) -> QueryResult:
     raw_question = _question(question)
-    if mode not in {"hybrid", "bm25", "dense"}:
-        raise InputError("retrieval mode must be hybrid, bm25, or dense")
+    if mode not in {"hybrid", "bm25", "bm25-scoped", "dense"}:
+        raise InputError("retrieval mode must be hybrid, bm25, bm25-scoped, or dense")
+    if mode == "bm25-scoped" and trust is not None:
+        raise InputError("bm25-scoped is a retrieval-only mode")
     if migration_docs and (mode != "bm25" or trust is not None):
         raise InputError("migration documentation requires lexical retrieval without a policy")
     cap = settings.result_limit if result_limit is None else result_limit
@@ -341,7 +347,7 @@ def query(
                 return _trust_failure(
                     response("RANKED_CANDIDATES"), "POLICY_INCOMPATIBLE", trust.policy_error
                 )
-            if mode != "bm25":
+            if mode in {"hybrid", "dense"}:
                 fingerprint = representation.fingerprint()
                 rep_id, count = _ready(db, scope, representation)
                 channels["dense"] = []
@@ -364,7 +370,9 @@ def query(
                     channels["dense"] = dense_matches(
                         db, scope, rep_id, count, embedded.vector, settings
                     )
-            if mode != "dense":
+            if mode == "bm25-scoped":
+                channels["bm25"] = scoped_matches(db, scope.snapshot_id, expression, candidate_cap)
+            elif mode != "dense":
                 channels["bm25"] = bm25_matches(
                     db, scope.snapshot_id, expression, candidate_cap, migration_docs=migration_docs
                 )
@@ -375,10 +383,16 @@ def query(
             fused = weighted_rrf(channels, settings.weights(), settings.rrf_k)
             results = []
             pool_size = trust.settings.candidate_limit if trust is not None else cap
+            check_history = trust is not None and any(status_question(f) for f in facets(question))
             for rank, item in enumerate(fused[:pool_size], start=1):
                 try:
                     count, sources = citations(
-                        db, scope, item.chunk, settings.occurrence_limit, item.preferred_occurrence
+                        db,
+                        scope,
+                        item.chunk,
+                        settings.occurrence_limit,
+                        item.preferred_occurrence,
+                        verify_headings=check_history,
                     )
                 except (RefboundError, UnicodeError) as error:
                     raise RetrievalError("PROVENANCE_INVALID", str(error)) from error
@@ -416,6 +430,11 @@ def query(
                 len(fused),
                 {name: len(rows) for name, rows in sorted(channels.items())},
             )
+        except ScopeBudgetExceeded as error:
+            return response(
+                "RETRIEVAL_UNAVAILABLE",
+                (Diagnostic("SCOPED_BM25_BUDGET_EXCEEDED", str(error)),),
+            )
         except RetrievalError as error:
             return response("RETRIEVAL_UNAVAILABLE", (Diagnostic(error.code, str(error)[:500]),))
         except sqlite3.Error as error:
@@ -437,7 +456,7 @@ def _trust_result(
     limit: int,
     trust: TrustRun,
 ) -> QueryResult:
-    result = replace(baseline, reranker_fingerprint=RERANKER_FINGERPRINT)
+    result = replace(baseline, reranker_fingerprint=reranker_fingerprint(trust.settings.manifest))
     policy = trust.calibration
     if trust.policy_path is not None or policy is not None:
         try:
@@ -448,6 +467,7 @@ def _trust_result(
                 policy,
                 baseline.representation_fingerprint or "",
                 retrieval_fingerprint(baseline.mode, settings, trust.settings, include_symbols),
+                trust.settings,
             )
             result = replace(
                 result, policy_fingerprint=policy.fingerprint(), calibration_scope="development"
@@ -488,6 +508,12 @@ def _trust_result(
         any(note.code == "QUERY_EMBEDDING_TRUNCATED" for note in baseline.diagnostics),
         policy.thresholds,
         limit,
+        scoped_sources=(
+            {item.candidate_id: item.occurrences[0] for item in reranked}
+            if policy.decision_rules in (SCOPED_RULES, LIFECYCLE_RULES)
+            else None
+        ),
+        resolve_lifecycle=policy.decision_rules == LIFECYCLE_RULES,
     )
     accepted_items = (item for item in reranked if item.candidate_id in decision.accepted)
     accepted = tuple(

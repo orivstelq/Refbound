@@ -1,0 +1,22 @@
+{
+  "calibration_digest": "e3d7e6c32bd70b7c1c600a16583d3c93214d7c975d47b30c84297d756d9eb009",
+  "decision_rules": "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1; scoped-polarity-v1; lifecycle-v7",
+  "embedding_fingerprint": "4f5c4f8e43017cb4f382d026e4053e48825967f2af200774fe88a35af825b102",
+  "feature_version": "source-signals-v2",
+  "policy_schema_version": 1,
+  "reranker_artifact": "cross-encoder/ms-marco-MiniLM-L6-v2",
+  "reranker_fingerprint": "e9b47367657795e7a06888f05a881b95d5b5b4d803e6e107b834a37af055ae57",
+  "reranker_revision": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+  "retrieval_fingerprint": "29bef7c0a3631e5851093acf229ea45d6fca0dd28142a10516afa52ff8138a40",
+  "sample_counts": {
+    "full": 2,
+    "none": 1,
+    "partial": 1,
+    "unavailable": 1
+  },
+  "thresholds": {
+    "margin": 0.75,
+    "overlap": 0.7,
+    "score": 2.0
+  }
+}
