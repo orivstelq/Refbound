@@ -1,8 +1,38 @@
 # Markdown, release and rationale checks
 
+## Annotated release status after `b1db3b3`
+
+The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) uses `lifecycle-v5` with fingerprint `ee0acf137c893732b37910d2d220b8de4b033159a044ca349d773a6d63a9eca4`. The score, overlap and margin floors remain 2.0, 0.70 and 0.75. Use the [current policy file](ask.md#use-your-own-snapshot) with the same index and reranker. An older copy fails the policy compatibility check.
+
+I reproduced four incorrect removal claims on `b1db3b3`. All four citations replayed. The error was in deciding whether the quoted statement applied to version 2. The resolver now checks the visible status labels in the heading and its annotations before applying a version number. An unreleased section stays excluded through its descendants. The resolver evaluates siblings from their own heading paths.
+
+To reproduce, use the [version 2 fixture and commands](#reproduce-the-ranking) below. For the standalone case, put only `## Unreleased (work in progress)` on line 1 and the removal sentence on line 3, separated by a blank line. For each mixed case, replace just the indicated heading in the original fixture. Rebuild the index separately for each case.
+
+| Input | Answer at `b1db3b3` | Answer with `lifecycle-v5` |
+| --- | --- | --- |
+| Standalone planned removal | Removed, line 3 | Insufficient evidence |
+| Line 5 becomes `### Unreleased (work in progress)` | Removed, line 7 | Deprecated and still usable, line 11 |
+| Line 5 becomes `### Unreleased: breaking changes` | Removed, line 7 | Deprecated and still usable, line 11 |
+| Line 3 becomes `## 2.0 (not yet released, subject to change)` | Removed, line 7 | Deprecated and still usable, line 11 |
+| Original `### Pending requests` | Removed, line 7 | Removed, line 7 |
+
+The [CLI tests](../tests/test_ask.py) also place a numbered child under an unreleased heading followed by a released sibling. Only the sibling supplies evidence. A conflicting removal under “Release TBD: breaking changes” prevents carrying the older statement forward. The [policy tests](../tests/test_polarity.py) cover inline Markdown, release annotations, ordinary feature names and the scope of nested headings.
+
+### Offline development results
+
+I used the existing BGE, MiniLM and SmolLM2 files with networking denied. The 21 heading checks include the four reproductions and controls for release dates, publication status, nested headings and siblings. None required generation. The counts exclude baseline runs, repeat checks, injected worker errors and the separate fresh Lantern index.
+
+| Requests | Complete | Partial | Insufficient | Version unavailable | Operational errors | Citations replayed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Heading checks, 21 | 15 | 0 | 6 | 0 | 0 | 15/15 |
+| Earlier review and smoke cases, 128 | 68 | 16 | 41 | 3 | 0 | 84/84 |
+| Total, 149 | 83 | 16 | 47 | 3 | 0 | 99/99 |
+
+Each replay matched the requested version, Git commit, byte range and lines. All 18 cross-version HTTPX attempts failed as expected. The 22 Lantern and HTTPX smoke responses matched the recorded JSON apart from the policy fingerprint. The four [score and margin limitations](lifecycle-review.md#offline-verification) remain. The separate fresh Lantern index yielded three verified claims with zero grounding failures. No held-out inference ran.
+
 ## Release context inheritance after `8288c93`
 
-The [opt-in MiniLM v3 policy](../src/refbound/policies/minilm-v3.json) now uses `lifecycle-v4` with fingerprint `3d629fd033972ce9d6b8fd18d833a825b77f4be03f45582c06fff356b9f00c08`. The score, overlap and margin floors remain 2.0, 0.70 and 0.75. Use the [current policy file](ask.md#use-your-own-snapshot) with the existing index and reranker. An older copy fails the policy compatibility check.
+At `b1db3b3` the opt-in MiniLM v3 policy used `lifecycle-v4` with fingerprint `3d629fd033972ce9d6b8fd18d833a825b77f4be03f45582c06fff356b9f00c08`. The score, overlap and margin floors were 2.0, 0.70 and 0.75.
 
 ### Reproduce the ranking
 

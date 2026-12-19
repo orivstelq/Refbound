@@ -26,23 +26,35 @@ _NUMBER = r"\d{1,8}(?:\.\d{1,8}){0,3}"
 _RELEASE_TITLE = re.compile(
     r"(?:(?:[\w'’-]+ )*(?:in|for|as of) )?(?:(?:version|release) )?"
     rf"(?P<bracket>\[)?v?(?P<number>{_NUMBER})(?(bracket)\])"
-    r"(?: \((?P<annotation>(?![^)]*\d\.\d)[^)]+)\)| - \d{4}-\d\d-\d\d)?",
+    r"(?: \((?![^)]*\d\.\d)[^)]+\)| - \d{4}-\d\d-\d\d)?",
     re.I,
 )
 _VERSION_LIKE = re.compile(r"\d+\.\d+|\b(?:version|release|in|for) v?\d|^\[?v?\d", re.I)
-_PLAN = (
-    r"(?:unreleased|unpublished|upcoming|forthcoming|future|planned|proposed|pending|"
-    r"next|coming soon|(?:in|under) development|(?:work )?in progress|"
-    r"roadmap|(?:not (?:yet )?|to be )(?:released|published|shipped|available)(?: yet)?|"
+# A publication statement can qualify its time or destination. Do not
+# extend this to feature words such as "pending" or "future".
+_PUBLICATION_STATUS = (
+    r"(?:unreleased|unpublished|(?:not (?:yet )?|to be )"
+    r"(?:released|published|shipped|available)(?: yet)?|"
     r"yet to be released)"
+    r"(?: (?:as of|until|since|on|to|for) .+)?"
+)
+_PLAN = (
+    rf"(?:{_PUBLICATION_STATUS}|upcoming|forthcoming|future|planned|proposed|pending|"
+    r"next|coming soon|(?:in|under) development|(?:work )?in progress|roadmap)"
 )
 _UNRELEASED = re.compile(
+    rf"(?:(?:(?:release|version) )?v?{_NUMBER} )?"
     rf"(?:(?:(?:breaking )?changes|release notes|release|version) (?:in |for )?(?:the )?)?{_PLAN}"
-    r"(?: (?:release notes|releases?|versions?|changes|work|features))?"
+    r"(?: (?:release notes|releases?|versions?|builds?|changes|work|features))?"
     rf"(?: (?:(?:in|for) )?(?:(?:version|release) )?v?{_NUMBER})?",
     re.I,
 )
-_UNDATED = re.compile(r"(?:(?:version|release) )?(?:TBD|TBA|unknown|undated|unspecified)", re.I)
+_ANNOTATION_BOUNDARY = re.compile(r"[\[\]():,;–—]| [/-] ")
+_UNDATED = re.compile(
+    r"(?:(?:version|release|target) )?(?:(?:date|status) )?"
+    r"(?:TBD|TBA|unknown|undated|unspecified)",
+    re.I,
+)
 _HISTORY = re.compile(
     r"\b(?:change[ -]?log|changes|history|releases?|release notes|what['’]s new|"
     r"version|milestone|tbd|tba)\b",
@@ -96,36 +108,48 @@ def blocks(text: str) -> list[str]:
 _ReleaseContext = Version | Literal["excluded", "unresolved", "ambiguous"] | None
 
 
+def _release_status(title: str) -> Literal["excluded", "unresolved"] | None:
+    # Match complete labels on either side of an annotation boundary. For
+    # example, "Pending requests" is a feature, while "2.0 (pending)" is a plan.
+    undated = False
+    for part in _ANNOTATION_BOUNDARY.split(title):
+        label = part.strip()
+        if _UNRELEASED.fullmatch(label.replace("-", " ")):
+            return "excluded"
+        if _UNDATED.fullmatch(label):
+            undated = True
+    return "unresolved" if undated else None
+
+
 def release_context(source: Citation) -> _ReleaseContext:
     """None denotes ordinary snapshot documentation, never an undated release entry."""
     if source.reference is None or source.citation_status != "verified":
         return "ambiguous"
-    # Walk the verified ancestor chain root first. Only an explicit release
-    # heading replaces the inherited context. A condition applies to its whole subtree.
+    # Each citation has its own root-to-leaf path. A numbered heading can
+    # refine another number, but cannot reopen an explicitly unreleased subtree.
     context: _ReleaseContext = None
     if _HISTORY.search(source.source_path.replace("_", " ")):
         context = "unresolved"
     pin = Version(source.reference.version)
     for heading in source.headings:
         title = inline_text(heading.title)
-        if title is None or _CONDITION.search(title):
+        if title is None:
             return "ambiguous"
         title = title.replace("`", "").removesuffix(":").rstrip()
-        if _UNRELEASED.fullmatch(title.strip("[]").replace("-", " ")):
-            context = "excluded"
-        elif _UNDATED.fullmatch(title):
-            context = "unresolved"
+        status = _release_status(title)
+        if status == "excluded":
+            return "excluded"
+        if _CONDITION.search(title):
+            return "ambiguous"
+        if status == "unresolved":
+            context = status
         elif release := _RELEASE_TITLE.fullmatch(title):
             prefix = title[: release.start("number")]
             version = Version(release["number"])
             if re.search(r"\d|\b(?:not|before|until|after|from)\b", prefix, re.I):
                 context = "ambiguous"
-            elif version > pin or _UNRELEASED.fullmatch(release["annotation"] or ""):
-                context = "excluded"
-            elif _UNDATED.fullmatch(release["annotation"] or ""):
-                context = "unresolved"
             else:
-                context = version
+                context = "excluded" if version > pin else version
         elif _VERSION_LIKE.search(title):
             context = "ambiguous"
         elif context is None and _HISTORY.search(title):

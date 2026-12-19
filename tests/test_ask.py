@@ -659,17 +659,20 @@ def test_current_status_precedes_first_covering_candidate(
     assert not index.calls
 
 
-def test_pending_requests_inherits_release_before_selection(
-    index: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    old = "The `max_pending` option is deprecated. It still works but will be removed later."
-    new = "The deprecated `max_pending` option was removed."
-    question = "Is the deprecated `max_pending` option still usable?"
+PENDING_OLD = "The `max_pending` option is deprecated. It still works but will be removed later."
+PENDING_NEW = "The deprecated `max_pending` option was removed."
+PENDING_QUESTION = "Is the deprecated `max_pending` option still usable?"
 
+
+@pytest.fixture
+def pending_repo(index: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     def score(self: Reranker, question: str, passages: Sequence[str]) -> list[Relevance]:
+        # Reproduce MiniLM's preference for the historical continued-use notice.
         return [
-            Relevance(8.62 if old in text else 6.44 if new in text else -9.0, False, False)
-            for text in passages
+            Relevance(
+                8.62 if PENDING_OLD in p else 6.44 if PENDING_NEW in p else -9.0, False, False
+            )
+            for p in passages
         ]
 
     monkeypatch.setattr(Reranker, "score", score)
@@ -678,7 +681,14 @@ def test_pending_requests_inherits_release_before_selection(
         '[index]\npath="history.sqlite"\n' + CONFIG + f'\n[evidence]\npolicy="{policy}"\n'
     )
     index.run("init")
-    repo = make_repo(tmp_path / "history")
+    return make_repo(tmp_path / "history")
+
+
+def test_pending_requests_inherits_release_before_selection(
+    index: Fixture, pending_repo: Path
+) -> None:
+    repo = pending_repo
+    old, new, question = PENDING_OLD, PENDING_NEW, PENDING_QUESTION
     path = repo / "guide.md"
     path.write_text(f"# Changelog\n\n## 1.0\n\n{old}\n")
     _add_snapshot(index, repo, "1")
@@ -709,6 +719,45 @@ def test_pending_requests_inherits_release_before_selection(
     unclear = index.ask(question, "5")
     assert unclear["verdict"] == "INSUFFICIENT_EVIDENCE"
     assert not unclear["claims"] and not unclear["citations"] and not index.calls
+
+
+@pytest.mark.parametrize(
+    ("section", "sibling", "line"),
+    [
+        ("## Unreleased (work in progress)", None, None),
+        ("## 2.0\n\n### Unreleased (work in progress)", "1.0", 11),
+        ("## 2.0\n\n### Unreleased: breaking changes", "1.0", 11),
+        ("## 2.0 (not yet released, subject to change)\n\n### Pending requests", "1.0", 11),
+        ("## 2.0\n\n### Pending requests", "1.0", 7),
+        ("## Unreleased: breaking changes\n\n### Release 2.0", "2.0", 11),
+        ("## 2.0\n\n### Release TBD: breaking changes", "1.0", None),
+    ],
+)
+def test_annotated_release_status(
+    index: Fixture,
+    pending_repo: Path,
+    section: str,
+    sibling: str | None,
+    line: int | None,
+) -> None:
+    guide = f"{section}\n\n{PENDING_NEW}\n"
+    if sibling:
+        guide = f"# Changelog\n\n{guide}\n## {sibling}\n\n{PENDING_OLD}\n"
+    (pending_repo / "guide.md").write_text(guide)
+    _add_snapshot(index, pending_repo, "2")
+    result = index.ask(PENDING_QUESTION)
+    assert not index.calls
+    if line is None:
+        assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
+        assert not result["claims"] and not result["citations"]
+        return
+    text = guide.splitlines()[line - 1]
+    assert result["verdict"] == "SUFFICIENT_EVIDENCE"
+    assert result["claims"] == [{"text": text, "citation_id": "S1"}]
+    citation = result["citations"]["S1"]
+    assert citation["start_line"] == citation["end_line"] == line
+    assert citation["quote"] == text + "\n"
+    _replay_answer(index, result)
 
 
 def test_unselected_release_headings_must_also_replay(index: Fixture, tmp_path: Path) -> None:

@@ -156,7 +156,7 @@ def test_lifecycle_policy_has_a_distinct_opt_in_fingerprint() -> None:
     model = RerankSettings(profile="minilm-v1")
     v2 = configured_policy(DEFAULT_POLICY.with_name("minilm-v2.json"), settings, model)
     v3 = configured_policy(DEFAULT_POLICY.with_name("minilm-v3.json"), settings, model)
-    assert v3.fingerprint() == "3d629fd033972ce9d6b8fd18d833a825b77f4be03f45582c06fff356b9f00c08"
+    assert v3.fingerprint() == "ee0acf137c893732b37910d2d220b8de4b033159a044ca349d773a6d63a9eca4"
     assert replace(v3, decision_rules=v2.decision_rules) == v2
 
 
@@ -168,6 +168,8 @@ def test_lifecycle_policy_has_a_distinct_opt_in_fingerprint() -> None:
         "[Future callbacks](api.md)",
         "Next steps",
         "Planned maintenance windows",
+        "Pending requests: queue limits",
+        "Callbacks (pending requests)",
     ],
 )
 def test_feature_inherits_nearest_release_even_when_ranked_second(feature: str) -> None:
@@ -189,7 +191,25 @@ def test_feature_inherits_nearest_release_even_when_ranked_second(feature: str) 
     [
         ("1.0", "2.0", "2.0"),
         ("2.2", "Changes in 2.1", "2.1"),
-        ("Unreleased", "Release 2.0", "2.0"),
+        ("Unreleased", "Release 2.0", "excluded"),
+        ("**Unreleased** (work in progress)", "Release 2.0", "excluded"),
+        ("[Unreleased](plan.md): breaking changes", "2.0", "excluded"),
+        ("2.0 (not yet released, subject to change)", "Release 2.1", "excluded"),
+        ("2.0", "Release 2.1: not yet released", "excluded"),
+        ("2.0", "2.1 (subject to change, unreleased)", "excluded"),
+        ("2.0", "2.1 Unreleased", "excluded"),
+        ("2.0", "2.1 (not yet released to PyPI)", "excluded"),
+        ("2.0", "2.1 (unreleased as of today)", "excluded"),
+        ("2.0", "2.1 (unreleased build)", "excluded"),
+        ("2.0", "2.1 (not yet released / work in progress)", "excluded"),
+        ("2.0", "Not yet released (may change)", "excluded"),
+        ("2.0", "2.1 (released)", "2.1"),
+        ("2.0", "2.1 (pending requests)", "2.1"),
+        ("2.0", "2.1 (TBD, subject to change)", "unresolved"),
+        ("2.0", "2.1 (release date TBD)", "unresolved"),
+        ("2.0", "2.1 (release status unknown)", "unresolved"),
+        ("2.0", "2.1 (target date TBD)", "unresolved"),
+        ("2.0", "Release TBD: breaking changes", "unresolved"),
         ("2.0", "Not yet released", "excluded"),
         ("2.0", "**Not yet released:**", "excluded"),
         ("2.0", "Breaking changes in the next release", "excluded"),
@@ -203,7 +223,7 @@ def test_feature_inherits_nearest_release_even_when_ranked_second(feature: str) 
         ("Only for local clients", "2.0", "ambiguous"),
     ],
 )
-def test_explicit_child_context_overrides_ancestor(parent: str, child: str, expected: str) -> None:
+def test_release_context_across_heading_levels(parent: str, child: str, expected: str) -> None:
     source = replace(
         passage(NEW),
         headings=(
