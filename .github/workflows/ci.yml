@@ -13,8 +13,10 @@ jobs:
         include:
           - runner: ubuntu-24.04
             arch: x86_64
+            uv_sha256: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
           - runner: macos-15
             arch: arm64
+            uv_sha256: 9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
@@ -24,7 +26,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.13"
-          checksum: "f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9"
+          checksum: ${{ matrix.uv_sha256 }}
           require-checksums: true
       - run: uv python install 3.12.16
       - run: uv sync --locked --python 3.12.16
