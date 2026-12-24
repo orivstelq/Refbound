@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.2.0 candidate
+## 1.0.0 (experimental)
+
+- Adds a static product site and interactive demo with recorded, citation-verified HTTPX and synthetic development outputs.
+- Verifies isolated wheel installs on Linux x86-64 and macOS arm64 in CI.
+- Keeps independent human review, held-out evaluation, and policy promotion pending.
 
 - Audit a bounded list of public Python symbols across two exact versions. The CLI reports observed breaks, review reasons and replayable citations in a single read-only operation.
 - Answer exact-version questions with `ask`, a local generator and replayable Markdown citations. The optional MiniLM profile uses separately pinned model artifacts.

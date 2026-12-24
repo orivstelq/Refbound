@@ -38,6 +38,8 @@ Use only revision `a09144355adeed5f58c8ed011d209bf8ee5a1fec` and the expected fi
 
 ## Evaluation material and brand
 
+The browser demo includes selected HTTPX Markdown and Python declarations from the pinned commits below. Its footer links to the preserved HTTPX BSD-3-Clause license. The demo uses browser-native HTML, CSS, and JavaScript without redistributed web dependencies, fonts, or media.
+
 The reviewed external corpus is HTTPX 0.27.2 at `609df7ecc0f7cb10a1c998aa9c269bba77337c5f` and 0.28.1 at `26d48e0634e6ee9cdc0533996db289ce4b430177`. Their identical license files have SHA-256 `4ec59d544f12b5f539a3a716fd321ac58ccd8030b465221f2c880200cdf28d8d`. The [preserved BSD-3-Clause license](docs/licenses/httpx-BSD-3-Clause.txt) and original HTTPX copyright apply to the HTTPX source excerpts in the evaluation fixtures, including historical revisions. The HTTPX Code of Conduct adapts the PSF policy under CC BY-SA 3.0. The linked Wikimedia proxy diagram is CC0. Neither is distributed. The private review packet, corpus files, and indexes are outside the release. [Corpus source and linked-asset review](docs/m2-verification.md), [Python source review](docs/m4-verification.md)
 
 The SVG logo uses original geometry. The wordmark requests Inter from the display environment and falls back to a system sans serif. Inter and JetBrains Mono are design references under the SIL Open Font License 1.1. Font files are not bundled. [Inter license](https://github.com/rsms/inter/blob/master/LICENSE.txt), [JetBrains Mono license](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt)

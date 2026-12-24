@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Search exact-version documentation, verify evidence, and inspect Python API changes before upgrading dependencies.">
+  <title>Refbound · Version-aware documentation intelligence</title>
+  <link rel="icon" href="assets/refbound-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="page masthead">
+    <a href="./" aria-label="Refbound home"><img src="assets/refbound.svg" width="144" height="40" alt="Refbound"></a>
+    <nav aria-label="Main"><a href="demo/">Demo</a><a href="#install">Install</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
+  </header>
+  <main class="page">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Local Python developer tooling</p>
+        <h1>Version-aware documentation intelligence.</h1>
+        <p class="lead">Search exact-version documentation, verify evidence, and inspect Python API changes before upgrading dependencies.</p>
+        <div class="actions">
+          <a class="button primary" href="demo/">Interactive demo</a>
+          <a class="button" href="#install">Installation</a>
+          <a class="quiet" href="https://github.com/orivstelq/Refbound">GitHub</a>
+        </div>
+      </div>
+      <article class="preview" aria-labelledby="preview-title">
+        <div class="preview-top"><span>Upgrade analysis</span><span class="mono">HTTPX</span></div>
+        <div class="preview-body">
+          <p class="mono version-pair">0.27.2 <span aria-label="to">→</span> 0.28.1</p>
+          <h2 id="preview-title">httpx.Client</h2>
+          <ul class="change-list">
+            <li><span><code>app</code> removed</span><strong>Breaking</strong></li>
+            <li><span><code>proxies</code> removed</span><strong>Breaking</strong></li>
+            <li><span><code>verify</code> annotation changed</span><small>Review</small></li>
+          </ul>
+          <a href="demo/#upgrade">Inspect the declarations <span aria-hidden="true">→</span></a>
+        </div>
+        <p class="preview-foot">Recorded Refbound audit of pinned HTTPX commits.</p>
+      </article>
+    </section>
+    <section class="features" aria-label="Capabilities">
+      <article><p class="eyebrow">01 / Find</p><h2>Pin the source</h2><p>Search indexed Markdown by exact version or immutable Git commit. An unavailable version returns no evidence.</p></article>
+      <article><p class="eyebrow">02 / Check</p><h2>Replay citations</h2><p>Inspect the original file, byte span, and quote behind a passage. Local answers can leave unsupported questions open.</p></article>
+      <article><p class="eyebrow">03 / Compare</p><h2>Inspect an upgrade</h2><p>Compare Python declarations and check how calls bind across versions. Dynamic behavior can remain unknown.</p></article>
+    </section>
+    <section class="install" id="install">
+      <div><p class="eyebrow">Installation</p><h2>Start with the locked environment</h2><p>Use Python 3.12 and uv. Exact-version lexical search and static API analysis run without models.</p>
+        <a href="https://github.com/orivstelq/Refbound/blob/main/README.md#installation">Read the setup guide →</a>
+      </div>
+      <pre><code>git clone https://github.com/orivstelq/Refbound.git
+cd Refbound
+git checkout v1.0.0
+uv sync --locked --python 3.12.16
+uv run --locked --offline refbound --help</code></pre>
+    </section>
+  </main>
+  <footer class="page footer">
+    <p>Experimental. Independent human review and held-out evaluation remain pending.</p>
+    <nav aria-label="Project documentation"><a href="https://github.com/orivstelq/Refbound/blob/main/docs/evaluation.md">Evaluation</a><a href="https://github.com/orivstelq/Refbound/releases">Releases</a><a href="https://github.com/orivstelq/Refbound/blob/main/LICENSE">Apache-2.0</a></nav>
+  </footer>
+</body>
+</html>

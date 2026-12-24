@@ -4,6 +4,8 @@
 
 The maintainer authorized open-source publication as an experimental GitHub prerelease while deferring independent validation. Publication depends on the source and history audit, narrower model provisioning, preliminary naming assessment, and verification of the final commit, CI and distributions. Independent review and the original acceptance criteria still govern held-out scoring and evidence policy promotion. [Frozen evaluation protocol](evaluation.md)
 
+The maintainer authorized v1.0.0 publication to the existing repository under the same experimental conditions. The `v1.0.0` tag identifies the software distribution. The GitHub release is an experimental prerelease and makes no scientific acceptance claim. [Release verification](release-verification.md)
+
 ## Model distribution
 
 The release includes original Apache-2.0 source and attribution. It includes no weights or tokenizer assets. The exact pinned Xenova conversion has no independently confirmed artifact-specific licensing terms. Refbound disables the Xenova download path in v0.1.0 and accepts the exact local files only after verifying them. Users are responsible for obtaining artifacts they are entitled to use. The historical RC1 tag is retained as an archive. [Model setup and third-party notices](../THIRD_PARTY_NOTICES.md)
