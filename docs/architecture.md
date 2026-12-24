@@ -28,3 +28,5 @@ flowchart LR
 ```
 
 The caller check shares one read transaction across exact version bindings, API inventories and individual declaration lookups. It deduplicates verified declarations by dotted symbol and uses argument counts and names as inputs. The separate opt-in snapshot lexical search reads exact-snapshot rows and builds a bounded scratch FTS table. The database schema remains at version 2 and older Markdown-only indexes can still be opened.
+
+The browser demo is a static consumer of public development recordings. The [recording probe](../probes/site_demo.py) runs the actual local CLI, verifies its citation identities, and exports a bounded subset of the results. The site has no access to the local index, model runtime, MCP server, or private evaluation artifacts.

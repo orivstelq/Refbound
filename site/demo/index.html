@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore recorded Refbound documentation searches, verified citations, and HTTPX upgrade analysis.">
+  <title>Interactive demo · Refbound</title>
+  <link rel="icon" href="../assets/refbound-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <header class="page masthead">
+    <a href="../" aria-label="Refbound home"><img src="../assets/refbound.svg" width="144" height="40" alt="Refbound"></a>
+    <nav aria-label="Main"><a aria-current="page" href="./">Demo</a><a href="../#install">Install</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
+  </header>
+  <main class="page demo">
+    <p class="eyebrow">Recorded development runs</p>
+    <h1>Explore Refbound</h1>
+    <p class="lead">Pick an example to inspect real Refbound output. The browser displays saved results from pinned snapshots; no backend or live inference runs here.</p>
+    <nav class="demo-nav" aria-label="Demo sections"><a href="#search">Documentation search</a><a href="#upgrade">Upgrade analysis</a><a href="#abstention">Insufficient evidence</a></nav>
+    <p id="load-status" role="status">Loading recorded results…</p>
+    <noscript><p>JavaScript is required to inspect the recorded results.</p></noscript>
+    <div id="recording" hidden>
+      <section id="search" class="panel">
+        <div class="section-head"><p class="eyebrow">01 / Search</p><h2>Documentation evidence</h2><p>Snapshot-scoped lexical matches, in rank order. Retrieval alone does not assess answerability.</p></div>
+        <div class="controls">
+          <label>HTTPX version<select id="doc-version"></select></label>
+          <label>Example question<select id="question"></select></label>
+        </div>
+        <div id="search-output" aria-live="polite"></div>
+      </section>
+      <section id="upgrade" class="panel">
+        <div class="section-head"><p class="eyebrow">02 / Compare</p><h2>Dependency upgrade</h2><p>Static declaration and argument binding checks. These results do not establish runtime behavior.</p></div>
+        <div class="controls">
+          <label>From HTTPX<select id="from-version"></select></label>
+          <label>To HTTPX<select id="to-version"></select></label>
+          <label>Symbol<select id="symbol"></select></label>
+        </div>
+        <div id="upgrade-output" aria-live="polite"></div>
+        <div class="call-check">
+          <h3>Python call-site check</h3>
+          <label>Example call<select id="call"></select></label>
+          <div id="call-output" aria-live="polite"></div>
+        </div>
+      </section>
+      <section id="abstention" class="panel">
+        <div class="section-head"><p class="eyebrow">03 / Abstain</p><h2>When evidence runs out</h2><p>In this recorded CLI run, the local answer pipeline stopped before generation. Source: synthetic Lantern documentation, version 2.</p></div>
+        <div id="abstention-output"></div>
+      </section>
+    </div>
+  </main>
+  <footer class="page footer">
+    <p>HTTPX excerpts are used under the <a href="../httpx-license.txt">BSD 3-Clause license</a>.</p>
+    <nav aria-label="Demo resources"><a href="../recordings.json">Recorded JSON</a><a href="https://github.com/orivstelq/Refbound/blob/main/docs/release-verification.md#demo-reproduction">Reproduce the demo</a></nav>
+  </footer>
+</body>
+</html>

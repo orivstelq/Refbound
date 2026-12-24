@@ -46,3 +46,5 @@ Run BM25, dense, BM25+dense hybrid, hybrid with exact symbols, hybrid with reran
 Independent approval and adjudication are mandatory before scoring. The frozen candidate must have zero wrong-version evidence, all accepted citations must verify, and no unresolved confirmed release-blocking security defect. Require no unexplained operational failures in the release acceptance cases. For promotion of the evidence policy, require at least one correct acceptance, positive +1/-4 utility, at least 90% accepted-evidence precision, and correct fallbacks on the audited unavailable endpoints. Report coverage and partial-evidence outcomes even if these gates pass. The threshold is a candidate decision rule and has no ecosystem-wide interpretation.
 
 [M3 development measurements](m3-verification.md) and [M6 structural and operational results](m6-verification.md) remain distinct from held-out evaluation.
+
+[Preliminary AI review disposition](review-disposition.md) documents proposed adjudication rules. The original labels and manifests remain frozen; the machine ledger does not satisfy the independent review gate.

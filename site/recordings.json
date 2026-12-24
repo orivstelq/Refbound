@@ -1,0 +1,764 @@
+{
+  "commits": {
+    "0.27.2": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+    "0.28.1": "26d48e0634e6ee9cdc0533996db289ce4b430177"
+  },
+  "questions": [
+    "How do I configure HTTP basic authentication on a client?",
+    "How do I configure connection pool size limits?"
+  ],
+  "queries": {
+    "0.27.2": [
+      {
+        "verdict": "RANKED_CANDIDATES",
+        "sufficiency": "not_assessed",
+        "passages": [
+          {
+            "rank": 1,
+            "reference": {
+              "chunk_sha256": "b77fa6571f1371a04d52e52a99c18f43b226c893aa1b860e813d8ae0dce92241",
+              "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+              "end_byte": 1050,
+              "end_line": 27,
+              "package": "httpx",
+              "reference_id": "refbound:c1:eac0641db6e466b0e9c9af2423ef7957514f7ca595e44d19d162fa4960a0efc8",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/authentication.md",
+              "source_sha256": "490c0393f5af1bdcf70ed5dc6e296d75f4a4035d1916f2262102de61c623dc04",
+              "start_byte": 554,
+              "start_line": 19,
+              "version": "0.27.2"
+            },
+            "quote": "HTTP basic authentication is an unencrypted authentication scheme that uses a simple encoding of the username and password in the request `Authorization` header. Since it is unencrypted it should typically only be used over `https`, although this is not strictly enforced.\n\n```pycon\n>>> auth = httpx.BasicAuth(username=\"finley\", password=\"secret\")\n>>> client = httpx.Client(auth=auth)\n>>> response = client.get(\"https://httpbin.org/basic-auth/finley/secret\")\n>>> response\n<Response [200 OK]>\n```\n",
+            "verification": "verified"
+          },
+          {
+            "rank": 2,
+            "reference": {
+              "chunk_sha256": "29ea58d47ff2dde996525f79dd0d64f9d8a046af918297a15356c75e3283c9d2",
+              "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+              "end_byte": 553,
+              "end_line": 17,
+              "package": "httpx",
+              "reference_id": "refbound:c1:0b55f495f1e54540e789fa852d6c4ed59d2878339c1e5c55687541a43d37f789",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/authentication.md",
+              "source_sha256": "490c0393f5af1bdcf70ed5dc6e296d75f4a4035d1916f2262102de61c623dc04",
+              "start_byte": 529,
+              "start_line": 17,
+              "version": "0.27.2"
+            },
+            "quote": "## Basic authentication\n",
+            "verification": "verified"
+          },
+          {
+            "rank": 3,
+            "reference": {
+              "chunk_sha256": "8913a8921cfc5531f39e80942421909cff0d048b68851fb3d6e1edc3ec0ca5e7",
+              "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+              "end_byte": 1619,
+              "end_line": 41,
+              "package": "httpx",
+              "reference_id": "refbound:c1:ac17f2647de5ecb3e829db8c668310658658bda4010f0d249e7d6ec6c71722fb",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/authentication.md",
+              "source_sha256": "490c0393f5af1bdcf70ed5dc6e296d75f4a4035d1916f2262102de61c623dc04",
+              "start_byte": 1077,
+              "start_line": 31,
+              "version": "0.27.2"
+            },
+            "quote": "HTTP digest authentication is a challenge-response authentication scheme. Unlike basic authentication it provides encryption, and can be used over unencrypted `http` connections. It requires an additional round-trip in order to negotiate the authentication. \n\n```pycon\n>>> auth = httpx.DigestAuth(username=\"olivia\", password=\"secret\")\n>>> client = httpx.Client(auth=auth)\n>>> response = client.get(\"https://httpbin.org/digest-auth/auth/olivia/secret\")\n>>> response\n<Response [200 OK]>\n>>> response.history\n[<Response [401 UNAUTHORIZED]>]\n```\n",
+            "verification": "verified"
+          }
+        ]
+      },
+      {
+        "verdict": "RANKED_CANDIDATES",
+        "sufficiency": "not_assessed",
+        "passages": [
+          {
+            "rank": 1,
+            "reference": {
+              "chunk_sha256": "48463dfbcc09e28b174cf07695a937119da537436dc534421b64dcca7a024559",
+              "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+              "end_byte": 596,
+              "end_line": 13,
+              "package": "httpx",
+              "reference_id": "refbound:c1:59a1389346b6dca19601db2a6b8221af4b4900ebf05d9ae7e47eb40bd07e852f",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/resource-limits.md",
+              "source_sha256": "48463dfbcc09e28b174cf07695a937119da537436dc534421b64dcca7a024559",
+              "start_byte": 0,
+              "start_line": 1,
+              "version": "0.27.2"
+            },
+            "quote": "You can control the connection pool size using the `limits` keyword\nargument on the client. It takes instances of `httpx.Limits` which define:\n\n- `max_keepalive_connections`, number of allowable keep-alive connections, or `None` to always\nallow. (Defaults 20)\n- `max_connections`, maximum number of allowable connections, or `None` for no limits.\n(Default 100)\n- `keepalive_expiry`, time limit on idle keep-alive connections in seconds, or `None` for no limits. (Default 5)\n\n```python\nlimits = httpx.Limits(max_keepalive_connections=5, max_connections=10)\nclient = httpx.Client(limits=limits)\n```",
+            "verification": "verified"
+          },
+          {
+            "rank": 2,
+            "reference": {
+              "chunk_sha256": "fa2a96e13b81c4d332b53bd59dc580125b17abddd7a1fe825bb3227373684b1a",
+              "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+              "end_byte": 5543,
+              "end_line": 139,
+              "package": "httpx",
+              "reference_id": "refbound:c1:b4f6aae63b7f8f36e98e41ce4e7873ba43a3aff6ce5a2fe709febd02c7f23168",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/extensions.md",
+              "source_sha256": "b0fb02059b00203114478faa48a808fd16a8b004e6c50cab672a7d63ee6c496f",
+              "start_byte": 4820,
+              "start_line": 123,
+              "version": "0.27.2"
+            },
+            "quote": "A dictionary of `str: Optional[float]` timeout values.\n\nMay include values for `'connect'`, `'read'`, `'write'`, or `'pool'`.\n\nFor example:\n\n```python\n# Timeout if a connection takes more than 5 seconds to established, or if\n# we are blocked waiting on the connection pool for more than 10 seconds.\nclient = httpx.Client()\nresponse = client.get(\n    \"https://www.example.com\",\n    extensions={\"timeout\": {\"connect\": 5.0, \"pool\": 10.0}}\n)\n```\n\nThis extension is how the `httpx` timeouts are implemented, ensuring that the timeout values are associated with the request instance and passed throughout the stack. You shouldn't typically be working with this extension directly, but use the higher level `timeout` API instead.\n",
+            "verification": "verified"
+          },
+          {
+            "rank": 3,
+            "reference": {
+              "chunk_sha256": "06c98758b7470f8427d4e999f3704349cda2fd69669a1471e4255b7f97672125",
+              "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+              "end_byte": 2763,
+              "end_line": 71,
+              "package": "httpx",
+              "reference_id": "refbound:c1:6c5c721f1f94c77208ff22ec4cafb4b15740b52078571eb994cdf6827bea9a38",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/timeouts.md",
+              "source_sha256": "48959a587ecc6430f9051ab1b1c76fcebc3f3e95ec01199281aab813a2dcfaa1",
+              "start_byte": 1203,
+              "start_line": 43,
+              "version": "0.27.2"
+            },
+            "quote": "HTTPX also allows you to specify the timeout behavior in more fine grained detail.\n\nThere are four different types of timeouts that may occur. These are **connect**,\n**read**, **write**, and **pool** timeouts.\n\n* The **connect** timeout specifies the maximum amount of time to wait until\na socket connection to the requested host is established. If HTTPX is unable to connect\nwithin this time frame, a `ConnectTimeout` exception is raised.\n* The **read** timeout specifies the maximum duration to wait for a chunk of\ndata to be received (for example, a chunk of the response body). If HTTPX is\nunable to receive data within this time frame, a `ReadTimeout` exception is raised.\n* The **write** timeout specifies the maximum duration to wait for a chunk of\ndata to be sent (for example, a chunk of the request body). If HTTPX is unable\nto send data within this time frame, a `WriteTimeout` exception is raised.\n* The **pool** timeout specifies the maximum duration to wait for acquiring\na connection from the connection pool. If HTTPX is unable to acquire a connection\nwithin this time frame, a `PoolTimeout` exception is raised. A related\nconfiguration here is the maximum number of allowable connections in the\nconnection pool, which is configured by the `limits` argument.\n\nYou can configure the timeout behavior for any of these values...\n\n```python\n# A client with a 60s timeout for connecting, and a 10s timeout elsewhere.\ntimeout = httpx.Timeout(10.0, connect=60.0)\nclient = httpx.Client(timeout=timeout)\n\nresponse = client.get('http://example.com/')\n```",
+            "verification": "verified"
+          }
+        ]
+      }
+    ],
+    "0.28.1": [
+      {
+        "verdict": "RANKED_CANDIDATES",
+        "sufficiency": "not_assessed",
+        "passages": [
+          {
+            "rank": 1,
+            "reference": {
+              "chunk_sha256": "b77fa6571f1371a04d52e52a99c18f43b226c893aa1b860e813d8ae0dce92241",
+              "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+              "end_byte": 1050,
+              "end_line": 27,
+              "package": "httpx",
+              "reference_id": "refbound:c1:1d71d8e34f08aadda8748816a6d4de74e5d672e13ceb7183fe06da94a5572a86",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/authentication.md",
+              "source_sha256": "490c0393f5af1bdcf70ed5dc6e296d75f4a4035d1916f2262102de61c623dc04",
+              "start_byte": 554,
+              "start_line": 19,
+              "version": "0.28.1"
+            },
+            "quote": "HTTP basic authentication is an unencrypted authentication scheme that uses a simple encoding of the username and password in the request `Authorization` header. Since it is unencrypted it should typically only be used over `https`, although this is not strictly enforced.\n\n```pycon\n>>> auth = httpx.BasicAuth(username=\"finley\", password=\"secret\")\n>>> client = httpx.Client(auth=auth)\n>>> response = client.get(\"https://httpbin.org/basic-auth/finley/secret\")\n>>> response\n<Response [200 OK]>\n```\n",
+            "verification": "verified"
+          },
+          {
+            "rank": 2,
+            "reference": {
+              "chunk_sha256": "29ea58d47ff2dde996525f79dd0d64f9d8a046af918297a15356c75e3283c9d2",
+              "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+              "end_byte": 553,
+              "end_line": 17,
+              "package": "httpx",
+              "reference_id": "refbound:c1:fd56a5e3cb7efcece7d02c693a197854192e38efce0b2d179b141d47c331bae5",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/authentication.md",
+              "source_sha256": "490c0393f5af1bdcf70ed5dc6e296d75f4a4035d1916f2262102de61c623dc04",
+              "start_byte": 529,
+              "start_line": 17,
+              "version": "0.28.1"
+            },
+            "quote": "## Basic authentication\n",
+            "verification": "verified"
+          },
+          {
+            "rank": 3,
+            "reference": {
+              "chunk_sha256": "8913a8921cfc5531f39e80942421909cff0d048b68851fb3d6e1edc3ec0ca5e7",
+              "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+              "end_byte": 1619,
+              "end_line": 41,
+              "package": "httpx",
+              "reference_id": "refbound:c1:9dacde15b53441b83f70cedae03212bbce8ab27b3fae47986748812fac42f781",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/authentication.md",
+              "source_sha256": "490c0393f5af1bdcf70ed5dc6e296d75f4a4035d1916f2262102de61c623dc04",
+              "start_byte": 1077,
+              "start_line": 31,
+              "version": "0.28.1"
+            },
+            "quote": "HTTP digest authentication is a challenge-response authentication scheme. Unlike basic authentication it provides encryption, and can be used over unencrypted `http` connections. It requires an additional round-trip in order to negotiate the authentication. \n\n```pycon\n>>> auth = httpx.DigestAuth(username=\"olivia\", password=\"secret\")\n>>> client = httpx.Client(auth=auth)\n>>> response = client.get(\"https://httpbin.org/digest-auth/auth/olivia/secret\")\n>>> response\n<Response [200 OK]>\n>>> response.history\n[<Response [401 UNAUTHORIZED]>]\n```\n",
+            "verification": "verified"
+          }
+        ]
+      },
+      {
+        "verdict": "RANKED_CANDIDATES",
+        "sufficiency": "not_assessed",
+        "passages": [
+          {
+            "rank": 1,
+            "reference": {
+              "chunk_sha256": "48463dfbcc09e28b174cf07695a937119da537436dc534421b64dcca7a024559",
+              "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+              "end_byte": 596,
+              "end_line": 13,
+              "package": "httpx",
+              "reference_id": "refbound:c1:e9ff345283189c24e26967e6767fd5f9587c6d62f8e5de7b0d339050379fc842",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/resource-limits.md",
+              "source_sha256": "48463dfbcc09e28b174cf07695a937119da537436dc534421b64dcca7a024559",
+              "start_byte": 0,
+              "start_line": 1,
+              "version": "0.28.1"
+            },
+            "quote": "You can control the connection pool size using the `limits` keyword\nargument on the client. It takes instances of `httpx.Limits` which define:\n\n- `max_keepalive_connections`, number of allowable keep-alive connections, or `None` to always\nallow. (Defaults 20)\n- `max_connections`, maximum number of allowable connections, or `None` for no limits.\n(Default 100)\n- `keepalive_expiry`, time limit on idle keep-alive connections in seconds, or `None` for no limits. (Default 5)\n\n```python\nlimits = httpx.Limits(max_keepalive_connections=5, max_connections=10)\nclient = httpx.Client(limits=limits)\n```",
+            "verification": "verified"
+          },
+          {
+            "rank": 2,
+            "reference": {
+              "chunk_sha256": "fa2a96e13b81c4d332b53bd59dc580125b17abddd7a1fe825bb3227373684b1a",
+              "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+              "end_byte": 5543,
+              "end_line": 139,
+              "package": "httpx",
+              "reference_id": "refbound:c1:3fe73940fb76cf2e88d1a029fe66c2f9b8d51e71c8e4eee3cf4b4a74cba00ffb",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/extensions.md",
+              "source_sha256": "b0fb02059b00203114478faa48a808fd16a8b004e6c50cab672a7d63ee6c496f",
+              "start_byte": 4820,
+              "start_line": 123,
+              "version": "0.28.1"
+            },
+            "quote": "A dictionary of `str: Optional[float]` timeout values.\n\nMay include values for `'connect'`, `'read'`, `'write'`, or `'pool'`.\n\nFor example:\n\n```python\n# Timeout if a connection takes more than 5 seconds to established, or if\n# we are blocked waiting on the connection pool for more than 10 seconds.\nclient = httpx.Client()\nresponse = client.get(\n    \"https://www.example.com\",\n    extensions={\"timeout\": {\"connect\": 5.0, \"pool\": 10.0}}\n)\n```\n\nThis extension is how the `httpx` timeouts are implemented, ensuring that the timeout values are associated with the request instance and passed throughout the stack. You shouldn't typically be working with this extension directly, but use the higher level `timeout` API instead.\n",
+            "verification": "verified"
+          },
+          {
+            "rank": 3,
+            "reference": {
+              "chunk_sha256": "06c98758b7470f8427d4e999f3704349cda2fd69669a1471e4255b7f97672125",
+              "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+              "end_byte": 2763,
+              "end_line": 71,
+              "package": "httpx",
+              "reference_id": "refbound:c1:9aaddd4569269e91c9e57c730d875923aa739216a4359259fffafb96e0687acc",
+              "repository": "encode/httpx",
+              "source_path": "docs/advanced/timeouts.md",
+              "source_sha256": "48959a587ecc6430f9051ab1b1c76fcebc3f3e95ec01199281aab813a2dcfaa1",
+              "start_byte": 1203,
+              "start_line": 43,
+              "version": "0.28.1"
+            },
+            "quote": "HTTPX also allows you to specify the timeout behavior in more fine grained detail.\n\nThere are four different types of timeouts that may occur. These are **connect**,\n**read**, **write**, and **pool** timeouts.\n\n* The **connect** timeout specifies the maximum amount of time to wait until\na socket connection to the requested host is established. If HTTPX is unable to connect\nwithin this time frame, a `ConnectTimeout` exception is raised.\n* The **read** timeout specifies the maximum duration to wait for a chunk of\ndata to be received (for example, a chunk of the response body). If HTTPX is\nunable to receive data within this time frame, a `ReadTimeout` exception is raised.\n* The **write** timeout specifies the maximum duration to wait for a chunk of\ndata to be sent (for example, a chunk of the request body). If HTTPX is unable\nto send data within this time frame, a `WriteTimeout` exception is raised.\n* The **pool** timeout specifies the maximum duration to wait for acquiring\na connection from the connection pool. If HTTPX is unable to acquire a connection\nwithin this time frame, a `PoolTimeout` exception is raised. A related\nconfiguration here is the maximum number of allowable connections in the\nconnection pool, which is configured by the `limits` argument.\n\nYou can configure the timeout behavior for any of these values...\n\n```python\n# A client with a 60s timeout for connecting, and a 10s timeout elsewhere.\ntimeout = httpx.Timeout(10.0, connect=60.0)\nclient = httpx.Client(timeout=timeout)\n\nresponse = client.get('http://example.com/')\n```",
+            "verification": "verified"
+          }
+        ]
+      }
+    ],
+    "99.0": [
+      {
+        "verdict": "VERSION_UNAVAILABLE",
+        "sufficiency": "not_assessed",
+        "passages": []
+      },
+      {
+        "verdict": "VERSION_UNAVAILABLE",
+        "sufficiency": "not_assessed",
+        "passages": []
+      }
+    ]
+  },
+  "upgrades": {
+    "0.27.2:0.28.1": {
+      "comparisons": [
+        {
+          "symbol": "httpx.Client",
+          "changes": [
+            {
+              "after": null,
+              "basis": "formerly accepted keywords no longer bind",
+              "before": "keyword_only",
+              "impact": "BREAKING",
+              "label": "PARAMETER_REMOVED",
+              "subject": "httpx.Client.app"
+            },
+            {
+              "after": null,
+              "basis": "formerly accepted keywords no longer bind",
+              "before": "keyword_only",
+              "impact": "BREAKING",
+              "label": "PARAMETER_REMOVED",
+              "subject": "httpx.Client.proxies"
+            },
+            {
+              "after": "ssl.SSLContext | str | bool",
+              "basis": "the declared annotation changed; type compatibility is unproven",
+              "before": "VerifyTypes",
+              "impact": "POTENTIALLY_BREAKING",
+              "label": "ANNOTATION_CHANGED",
+              "subject": "httpx.Client.verify"
+            }
+          ],
+          "declarations": [
+            {
+              "reference": {
+                "analyzer": "74eba4b33771c4aeef1fd79eee42e33127ae760f44a9f627f08e7b0e4b23d601",
+                "blob_oid": "26610f6e87cb8c9d052d1b10d066c4a1c9840bdb",
+                "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+                "end_byte": 22556,
+                "end_line": 653,
+                "package": "httpx",
+                "reference_id": "refbound:a1:f9b5e489f545df3c94dd3ee554ff069e1809e80a4e65850ca1e07efdc7e86a3e",
+                "repository": "encode/httpx",
+                "role": "signature",
+                "source_path": "httpx/_client.py",
+                "source_sha256": "c4abf7e3485c2df38f0a78a57b1121da0360e41ac442a212eff3b4641f67c56c",
+                "start_byte": 21493,
+                "start_line": 628,
+                "symbol": "httpx.Client",
+                "version": "0.27.2"
+              },
+              "quote": "    def __init__(\n        self,\n        *,\n        auth: AuthTypes | None = None,\n        params: QueryParamTypes | None = None,\n        headers: HeaderTypes | None = None,\n        cookies: CookieTypes | None = None,\n        verify: VerifyTypes = True,\n        cert: CertTypes | None = None,\n        http1: bool = True,\n        http2: bool = False,\n        proxy: ProxyTypes | None = None,\n        proxies: ProxiesTypes | None = None,\n        mounts: None | (typing.Mapping[str, BaseTransport | None]) = None,\n        timeout: TimeoutTypes = DEFAULT_TIMEOUT_CONFIG,\n        follow_redirects: bool = False,\n        limits: Limits = DEFAULT_LIMITS,\n        max_redirects: int = DEFAULT_MAX_REDIRECTS,\n        event_hooks: None | (typing.Mapping[str, list[EventHook]]) = None,\n        base_url: URL | str = \"\",\n        transport: BaseTransport | None = None,\n        app: typing.Callable[..., typing.Any] | None = None,\n        trust_env: bool = True,\n        default_encoding: str | typing.Callable[[bytes], str] = \"utf-8\",\n    ) -> None:\n        super().__init__(\n",
+              "verification": "verified"
+            },
+            {
+              "reference": {
+                "analyzer": "74eba4b33771c4aeef1fd79eee42e33127ae760f44a9f627f08e7b0e4b23d601",
+                "blob_oid": "2249231f8c3b912c731ff160344d3672e2f11738",
+                "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+                "end_byte": 22333,
+                "end_line": 662,
+                "package": "httpx",
+                "reference_id": "refbound:a1:040be6475ddf7ed8611cf5ccbb7100ae332c319c0c14c3d0a0e27b0400a0c8d5",
+                "repository": "encode/httpx",
+                "role": "signature",
+                "source_path": "httpx/_client.py",
+                "source_sha256": "c43f941baefe58c91e96d00039e1868fe719d91453026d7db1647194563bff8d",
+                "start_byte": 21360,
+                "start_line": 639,
+                "symbol": "httpx.Client",
+                "version": "0.28.1"
+              },
+              "quote": "    def __init__(\n        self,\n        *,\n        auth: AuthTypes | None = None,\n        params: QueryParamTypes | None = None,\n        headers: HeaderTypes | None = None,\n        cookies: CookieTypes | None = None,\n        verify: ssl.SSLContext | str | bool = True,\n        cert: CertTypes | None = None,\n        trust_env: bool = True,\n        http1: bool = True,\n        http2: bool = False,\n        proxy: ProxyTypes | None = None,\n        mounts: None | (typing.Mapping[str, BaseTransport | None]) = None,\n        timeout: TimeoutTypes = DEFAULT_TIMEOUT_CONFIG,\n        follow_redirects: bool = False,\n        limits: Limits = DEFAULT_LIMITS,\n        max_redirects: int = DEFAULT_MAX_REDIRECTS,\n        event_hooks: None | (typing.Mapping[str, list[EventHook]]) = None,\n        base_url: URL | str = \"\",\n        transport: BaseTransport | None = None,\n        default_encoding: str | typing.Callable[[bytes], str] = \"utf-8\",\n    ) -> None:\n        super().__init__(\n",
+              "verification": "verified"
+            }
+          ]
+        },
+        {
+          "symbol": "httpx.AsyncClient",
+          "changes": [
+            {
+              "after": null,
+              "basis": "formerly accepted keywords no longer bind",
+              "before": "keyword_only",
+              "impact": "BREAKING",
+              "label": "PARAMETER_REMOVED",
+              "subject": "httpx.AsyncClient.app"
+            },
+            {
+              "after": null,
+              "basis": "formerly accepted keywords no longer bind",
+              "before": "keyword_only",
+              "impact": "BREAKING",
+              "label": "PARAMETER_REMOVED",
+              "subject": "httpx.AsyncClient.proxies"
+            },
+            {
+              "after": "ssl.SSLContext | str | bool",
+              "basis": "the declared annotation changed; type compatibility is unproven",
+              "before": "VerifyTypes",
+              "impact": "POTENTIALLY_BREAKING",
+              "label": "ANNOTATION_CHANGED",
+              "subject": "httpx.AsyncClient.verify"
+            }
+          ],
+          "declarations": [
+            {
+              "reference": {
+                "analyzer": "74eba4b33771c4aeef1fd79eee42e33127ae760f44a9f627f08e7b0e4b23d601",
+                "blob_oid": "26610f6e87cb8c9d052d1b10d066c4a1c9840bdb",
+                "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+                "end_byte": 46909,
+                "end_line": 1400,
+                "package": "httpx",
+                "reference_id": "refbound:a1:4cece314a063a335e712ce59d324c1f0e8672b750b03c4f30cdae1cc50339762",
+                "repository": "encode/httpx",
+                "role": "signature",
+                "source_path": "httpx/_client.py",
+                "source_sha256": "c4abf7e3485c2df38f0a78a57b1121da0360e41ac442a212eff3b4641f67c56c",
+                "start_byte": 45836,
+                "start_line": 1375,
+                "symbol": "httpx.AsyncClient",
+                "version": "0.27.2"
+              },
+              "quote": "    def __init__(\n        self,\n        *,\n        auth: AuthTypes | None = None,\n        params: QueryParamTypes | None = None,\n        headers: HeaderTypes | None = None,\n        cookies: CookieTypes | None = None,\n        verify: VerifyTypes = True,\n        cert: CertTypes | None = None,\n        http1: bool = True,\n        http2: bool = False,\n        proxy: ProxyTypes | None = None,\n        proxies: ProxiesTypes | None = None,\n        mounts: None | (typing.Mapping[str, AsyncBaseTransport | None]) = None,\n        timeout: TimeoutTypes = DEFAULT_TIMEOUT_CONFIG,\n        follow_redirects: bool = False,\n        limits: Limits = DEFAULT_LIMITS,\n        max_redirects: int = DEFAULT_MAX_REDIRECTS,\n        event_hooks: None | (typing.Mapping[str, list[EventHook]]) = None,\n        base_url: URL | str = \"\",\n        transport: AsyncBaseTransport | None = None,\n        app: typing.Callable[..., typing.Any] | None = None,\n        trust_env: bool = True,\n        default_encoding: str | typing.Callable[[bytes], str] = \"utf-8\",\n    ) -> None:\n        super().__init__(\n",
+              "verification": "verified"
+            },
+            {
+              "reference": {
+                "analyzer": "74eba4b33771c4aeef1fd79eee42e33127ae760f44a9f627f08e7b0e4b23d601",
+                "blob_oid": "2249231f8c3b912c731ff160344d3672e2f11738",
+                "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+                "end_byte": 45328,
+                "end_line": 1376,
+                "package": "httpx",
+                "reference_id": "refbound:a1:b63654ae87d9ccd66aa59dd61ca81445a731506671ded0ef36fcf7d1304c2462",
+                "repository": "encode/httpx",
+                "role": "signature",
+                "source_path": "httpx/_client.py",
+                "source_sha256": "c43f941baefe58c91e96d00039e1868fe719d91453026d7db1647194563bff8d",
+                "start_byte": 44345,
+                "start_line": 1353,
+                "symbol": "httpx.AsyncClient",
+                "version": "0.28.1"
+              },
+              "quote": "    def __init__(\n        self,\n        *,\n        auth: AuthTypes | None = None,\n        params: QueryParamTypes | None = None,\n        headers: HeaderTypes | None = None,\n        cookies: CookieTypes | None = None,\n        verify: ssl.SSLContext | str | bool = True,\n        cert: CertTypes | None = None,\n        http1: bool = True,\n        http2: bool = False,\n        proxy: ProxyTypes | None = None,\n        mounts: None | (typing.Mapping[str, AsyncBaseTransport | None]) = None,\n        timeout: TimeoutTypes = DEFAULT_TIMEOUT_CONFIG,\n        follow_redirects: bool = False,\n        limits: Limits = DEFAULT_LIMITS,\n        max_redirects: int = DEFAULT_MAX_REDIRECTS,\n        event_hooks: None | (typing.Mapping[str, list[EventHook]]) = None,\n        base_url: URL | str = \"\",\n        transport: AsyncBaseTransport | None = None,\n        trust_env: bool = True,\n        default_encoding: str | typing.Callable[[bytes], str] = \"utf-8\",\n    ) -> None:\n        super().__init__(\n",
+              "verification": "verified"
+            }
+          ]
+        }
+      ],
+      "calls": {
+        "Legacy proxy mapping": {
+          "code": "import httpx\n\nclient = httpx.Client(proxies={})\n",
+          "verdict": "breaking",
+          "findings": [
+            {
+              "after": "rejects",
+              "before": "binds",
+              "call": {
+                "column": 10,
+                "keywords": [
+                  "proxies"
+                ],
+                "line": 3,
+                "positional": 0,
+                "symbol": "httpx.Client",
+                "uncertainty": null
+              },
+              "reason": "got an unexpected keyword argument 'proxies'",
+              "verdict": "breaking"
+            }
+          ]
+        },
+        "Legacy application shortcut": {
+          "code": "import httpx\n\nclient = httpx.Client(app=application)\n",
+          "verdict": "breaking",
+          "findings": [
+            {
+              "after": "rejects",
+              "before": "binds",
+              "call": {
+                "column": 10,
+                "keywords": [
+                  "app"
+                ],
+                "line": 3,
+                "positional": 0,
+                "symbol": "httpx.Client",
+                "uncertainty": null
+              },
+              "reason": "got an unexpected keyword argument 'app'",
+              "verdict": "breaking"
+            }
+          ]
+        },
+        "Explicit proxy": {
+          "code": "import httpx\n\nclient = httpx.Client(proxy=\"http://localhost:8080\")\n",
+          "verdict": "binds-both",
+          "findings": [
+            {
+              "after": "binds",
+              "before": "binds",
+              "call": {
+                "column": 10,
+                "keywords": [
+                  "proxy"
+                ],
+                "line": 3,
+                "positional": 0,
+                "symbol": "httpx.Client",
+                "uncertainty": null
+              },
+              "reason": "written-argument-shape-binds",
+              "verdict": "binds-both"
+            }
+          ]
+        },
+        "Dynamic options": {
+          "code": "import httpx\n\nclient = httpx.Client(**options)\n",
+          "verdict": "inconclusive",
+          "findings": [
+            {
+              "after": "unknown",
+              "before": "unknown",
+              "call": {
+                "column": 10,
+                "keywords": [],
+                "line": 3,
+                "positional": 0,
+                "symbol": "httpx.Client",
+                "uncertainty": "unpacked-arguments"
+              },
+              "reason": "unpacked-arguments",
+              "verdict": "unknown"
+            }
+          ]
+        }
+      }
+    },
+    "0.28.1:0.27.2": {
+      "comparisons": [
+        {
+          "symbol": "httpx.Client",
+          "changes": [
+            {
+              "after": "keyword_only",
+              "basis": "the added parameter is optional for existing callers",
+              "before": null,
+              "impact": "NON_BREAKING",
+              "label": "PARAMETER_ADDED",
+              "subject": "httpx.Client.app"
+            },
+            {
+              "after": "keyword_only",
+              "basis": "the added parameter is optional for existing callers",
+              "before": null,
+              "impact": "NON_BREAKING",
+              "label": "PARAMETER_ADDED",
+              "subject": "httpx.Client.proxies"
+            },
+            {
+              "after": "VerifyTypes",
+              "basis": "the declared annotation changed; type compatibility is unproven",
+              "before": "ssl.SSLContext | str | bool",
+              "impact": "POTENTIALLY_BREAKING",
+              "label": "ANNOTATION_CHANGED",
+              "subject": "httpx.Client.verify"
+            }
+          ],
+          "declarations": [
+            {
+              "reference": {
+                "analyzer": "74eba4b33771c4aeef1fd79eee42e33127ae760f44a9f627f08e7b0e4b23d601",
+                "blob_oid": "2249231f8c3b912c731ff160344d3672e2f11738",
+                "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+                "end_byte": 22333,
+                "end_line": 662,
+                "package": "httpx",
+                "reference_id": "refbound:a1:040be6475ddf7ed8611cf5ccbb7100ae332c319c0c14c3d0a0e27b0400a0c8d5",
+                "repository": "encode/httpx",
+                "role": "signature",
+                "source_path": "httpx/_client.py",
+                "source_sha256": "c43f941baefe58c91e96d00039e1868fe719d91453026d7db1647194563bff8d",
+                "start_byte": 21360,
+                "start_line": 639,
+                "symbol": "httpx.Client",
+                "version": "0.28.1"
+              },
+              "quote": "    def __init__(\n        self,\n        *,\n        auth: AuthTypes | None = None,\n        params: QueryParamTypes | None = None,\n        headers: HeaderTypes | None = None,\n        cookies: CookieTypes | None = None,\n        verify: ssl.SSLContext | str | bool = True,\n        cert: CertTypes | None = None,\n        trust_env: bool = True,\n        http1: bool = True,\n        http2: bool = False,\n        proxy: ProxyTypes | None = None,\n        mounts: None | (typing.Mapping[str, BaseTransport | None]) = None,\n        timeout: TimeoutTypes = DEFAULT_TIMEOUT_CONFIG,\n        follow_redirects: bool = False,\n        limits: Limits = DEFAULT_LIMITS,\n        max_redirects: int = DEFAULT_MAX_REDIRECTS,\n        event_hooks: None | (typing.Mapping[str, list[EventHook]]) = None,\n        base_url: URL | str = \"\",\n        transport: BaseTransport | None = None,\n        default_encoding: str | typing.Callable[[bytes], str] = \"utf-8\",\n    ) -> None:\n        super().__init__(\n",
+              "verification": "verified"
+            },
+            {
+              "reference": {
+                "analyzer": "74eba4b33771c4aeef1fd79eee42e33127ae760f44a9f627f08e7b0e4b23d601",
+                "blob_oid": "26610f6e87cb8c9d052d1b10d066c4a1c9840bdb",
+                "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+                "end_byte": 22556,
+                "end_line": 653,
+                "package": "httpx",
+                "reference_id": "refbound:a1:f9b5e489f545df3c94dd3ee554ff069e1809e80a4e65850ca1e07efdc7e86a3e",
+                "repository": "encode/httpx",
+                "role": "signature",
+                "source_path": "httpx/_client.py",
+                "source_sha256": "c4abf7e3485c2df38f0a78a57b1121da0360e41ac442a212eff3b4641f67c56c",
+                "start_byte": 21493,
+                "start_line": 628,
+                "symbol": "httpx.Client",
+                "version": "0.27.2"
+              },
+              "quote": "    def __init__(\n        self,\n        *,\n        auth: AuthTypes | None = None,\n        params: QueryParamTypes | None = None,\n        headers: HeaderTypes | None = None,\n        cookies: CookieTypes | None = None,\n        verify: VerifyTypes = True,\n        cert: CertTypes | None = None,\n        http1: bool = True,\n        http2: bool = False,\n        proxy: ProxyTypes | None = None,\n        proxies: ProxiesTypes | None = None,\n        mounts: None | (typing.Mapping[str, BaseTransport | None]) = None,\n        timeout: TimeoutTypes = DEFAULT_TIMEOUT_CONFIG,\n        follow_redirects: bool = False,\n        limits: Limits = DEFAULT_LIMITS,\n        max_redirects: int = DEFAULT_MAX_REDIRECTS,\n        event_hooks: None | (typing.Mapping[str, list[EventHook]]) = None,\n        base_url: URL | str = \"\",\n        transport: BaseTransport | None = None,\n        app: typing.Callable[..., typing.Any] | None = None,\n        trust_env: bool = True,\n        default_encoding: str | typing.Callable[[bytes], str] = \"utf-8\",\n    ) -> None:\n        super().__init__(\n",
+              "verification": "verified"
+            }
+          ]
+        },
+        {
+          "symbol": "httpx.AsyncClient",
+          "changes": [
+            {
+              "after": "keyword_only",
+              "basis": "the added parameter is optional for existing callers",
+              "before": null,
+              "impact": "NON_BREAKING",
+              "label": "PARAMETER_ADDED",
+              "subject": "httpx.AsyncClient.app"
+            },
+            {
+              "after": "keyword_only",
+              "basis": "the added parameter is optional for existing callers",
+              "before": null,
+              "impact": "NON_BREAKING",
+              "label": "PARAMETER_ADDED",
+              "subject": "httpx.AsyncClient.proxies"
+            },
+            {
+              "after": "VerifyTypes",
+              "basis": "the declared annotation changed; type compatibility is unproven",
+              "before": "ssl.SSLContext | str | bool",
+              "impact": "POTENTIALLY_BREAKING",
+              "label": "ANNOTATION_CHANGED",
+              "subject": "httpx.AsyncClient.verify"
+            }
+          ],
+          "declarations": [
+            {
+              "reference": {
+                "analyzer": "74eba4b33771c4aeef1fd79eee42e33127ae760f44a9f627f08e7b0e4b23d601",
+                "blob_oid": "2249231f8c3b912c731ff160344d3672e2f11738",
+                "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+                "end_byte": 45328,
+                "end_line": 1376,
+                "package": "httpx",
+                "reference_id": "refbound:a1:b63654ae87d9ccd66aa59dd61ca81445a731506671ded0ef36fcf7d1304c2462",
+                "repository": "encode/httpx",
+                "role": "signature",
+                "source_path": "httpx/_client.py",
+                "source_sha256": "c43f941baefe58c91e96d00039e1868fe719d91453026d7db1647194563bff8d",
+                "start_byte": 44345,
+                "start_line": 1353,
+                "symbol": "httpx.AsyncClient",
+                "version": "0.28.1"
+              },
+              "quote": "    def __init__(\n        self,\n        *,\n        auth: AuthTypes | None = None,\n        params: QueryParamTypes | None = None,\n        headers: HeaderTypes | None = None,\n        cookies: CookieTypes | None = None,\n        verify: ssl.SSLContext | str | bool = True,\n        cert: CertTypes | None = None,\n        http1: bool = True,\n        http2: bool = False,\n        proxy: ProxyTypes | None = None,\n        mounts: None | (typing.Mapping[str, AsyncBaseTransport | None]) = None,\n        timeout: TimeoutTypes = DEFAULT_TIMEOUT_CONFIG,\n        follow_redirects: bool = False,\n        limits: Limits = DEFAULT_LIMITS,\n        max_redirects: int = DEFAULT_MAX_REDIRECTS,\n        event_hooks: None | (typing.Mapping[str, list[EventHook]]) = None,\n        base_url: URL | str = \"\",\n        transport: AsyncBaseTransport | None = None,\n        trust_env: bool = True,\n        default_encoding: str | typing.Callable[[bytes], str] = \"utf-8\",\n    ) -> None:\n        super().__init__(\n",
+              "verification": "verified"
+            },
+            {
+              "reference": {
+                "analyzer": "74eba4b33771c4aeef1fd79eee42e33127ae760f44a9f627f08e7b0e4b23d601",
+                "blob_oid": "26610f6e87cb8c9d052d1b10d066c4a1c9840bdb",
+                "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+                "end_byte": 46909,
+                "end_line": 1400,
+                "package": "httpx",
+                "reference_id": "refbound:a1:4cece314a063a335e712ce59d324c1f0e8672b750b03c4f30cdae1cc50339762",
+                "repository": "encode/httpx",
+                "role": "signature",
+                "source_path": "httpx/_client.py",
+                "source_sha256": "c4abf7e3485c2df38f0a78a57b1121da0360e41ac442a212eff3b4641f67c56c",
+                "start_byte": 45836,
+                "start_line": 1375,
+                "symbol": "httpx.AsyncClient",
+                "version": "0.27.2"
+              },
+              "quote": "    def __init__(\n        self,\n        *,\n        auth: AuthTypes | None = None,\n        params: QueryParamTypes | None = None,\n        headers: HeaderTypes | None = None,\n        cookies: CookieTypes | None = None,\n        verify: VerifyTypes = True,\n        cert: CertTypes | None = None,\n        http1: bool = True,\n        http2: bool = False,\n        proxy: ProxyTypes | None = None,\n        proxies: ProxiesTypes | None = None,\n        mounts: None | (typing.Mapping[str, AsyncBaseTransport | None]) = None,\n        timeout: TimeoutTypes = DEFAULT_TIMEOUT_CONFIG,\n        follow_redirects: bool = False,\n        limits: Limits = DEFAULT_LIMITS,\n        max_redirects: int = DEFAULT_MAX_REDIRECTS,\n        event_hooks: None | (typing.Mapping[str, list[EventHook]]) = None,\n        base_url: URL | str = \"\",\n        transport: AsyncBaseTransport | None = None,\n        app: typing.Callable[..., typing.Any] | None = None,\n        trust_env: bool = True,\n        default_encoding: str | typing.Callable[[bytes], str] = \"utf-8\",\n    ) -> None:\n        super().__init__(\n",
+              "verification": "verified"
+            }
+          ]
+        }
+      ],
+      "calls": {
+        "Legacy proxy mapping": {
+          "code": "import httpx\n\nclient = httpx.Client(proxies={})\n",
+          "verdict": "inconclusive",
+          "findings": [
+            {
+              "after": "binds",
+              "before": "rejects",
+              "call": {
+                "column": 10,
+                "keywords": [
+                  "proxies"
+                ],
+                "line": 3,
+                "positional": 0,
+                "symbol": "httpx.Client",
+                "uncertainty": null
+              },
+              "reason": "got an unexpected keyword argument 'proxies'",
+              "verdict": "baseline-rejects"
+            }
+          ]
+        },
+        "Legacy application shortcut": {
+          "code": "import httpx\n\nclient = httpx.Client(app=application)\n",
+          "verdict": "inconclusive",
+          "findings": [
+            {
+              "after": "binds",
+              "before": "rejects",
+              "call": {
+                "column": 10,
+                "keywords": [
+                  "app"
+                ],
+                "line": 3,
+                "positional": 0,
+                "symbol": "httpx.Client",
+                "uncertainty": null
+              },
+              "reason": "got an unexpected keyword argument 'app'",
+              "verdict": "baseline-rejects"
+            }
+          ]
+        },
+        "Explicit proxy": {
+          "code": "import httpx\n\nclient = httpx.Client(proxy=\"http://localhost:8080\")\n",
+          "verdict": "binds-both",
+          "findings": [
+            {
+              "after": "binds",
+              "before": "binds",
+              "call": {
+                "column": 10,
+                "keywords": [
+                  "proxy"
+                ],
+                "line": 3,
+                "positional": 0,
+                "symbol": "httpx.Client",
+                "uncertainty": null
+              },
+              "reason": "written-argument-shape-binds",
+              "verdict": "binds-both"
+            }
+          ]
+        },
+        "Dynamic options": {
+          "code": "import httpx\n\nclient = httpx.Client(**options)\n",
+          "verdict": "inconclusive",
+          "findings": [
+            {
+              "after": "unknown",
+              "before": "unknown",
+              "call": {
+                "column": 10,
+                "keywords": [],
+                "line": 3,
+                "positional": 0,
+                "symbol": "httpx.Client",
+                "uncertainty": "unpacked-arguments"
+              },
+              "reason": "unpacked-arguments",
+              "verdict": "unknown"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "abstention": {
+    "verdict": "INSUFFICIENT_EVIDENCE",
+    "unsupported": [
+      "How do I enable encryption"
+    ]
+  }
+}

@@ -7,15 +7,20 @@ Refbound answers questions from the Markdown documentation of an exact Python pa
 
 **Experimental software.** Evaluation labels were assistant-authored from pinned source material. Independent human review is pending. The evidence policy is development-calibrated, and held-out evaluation has not been performed. Citation integrity does not establish semantic entailment. Static API comparison does not establish behavioral compatibility. [Experimental publication policy](docs/release-readiness.md)
 
+[Product site and recorded demo](https://orivstelq.github.io/Refbound/) · [CLI reference](docs/cli.md) · [Release verification](docs/release-verification.md)
+
 ## What Refbound solves
 
 When documentation and installed code differ, Refbound resolves each request to one indexed version and immutable Git commit. It validates returned text against its original file and byte span. Compatibility reports identify structural changes and cite the before and after declarations.
 
 ## Installation
 
-Use Python 3.12.16 and uv 0.13.13. Refbound v0.1.0 was verified on macOS arm64 and Linux x86-64. Use the locked environment for installation and later offline operations.
+Use Python 3.12.16 and uv. The release checks target macOS arm64 and Linux x86-64. Use the locked environment for installation and later offline operations.
 
 ```sh
+git clone https://github.com/orivstelq/Refbound.git
+cd Refbound
+git checkout v1.0.0
 uv sync --locked --python 3.12.16
 uv run --locked --offline refbound --version
 ```
@@ -110,10 +115,10 @@ uv run --locked --offline refbound --db "$httpx_index" \
 
 ## Check your call sites
 
-The 0.2.0 candidate can check a Python file against two static API snapshots. For example, it identifies an existing call to `httpx.Client(proxies=...)` that binds at 0.27.2 and fails at 0.28.1. The report includes exact declaration citations and preserves uncertainty about dynamic calls. Use the [call-site guide](docs/check-calls.md) to run the CLI or MCP workflow.
+Refbound can check a Python file against two static API snapshots. For example, it identifies an existing call to `httpx.Client(proxies=...)` that binds at 0.27.2 and fails at 0.28.1. The report includes exact declaration citations and preserves uncertainty about dynamic calls. Use the [call-site guide](docs/check-calls.md) to run the CLI or MCP workflow.
 
 ```sh
-refbound --db "$httpx_index" check-calls httpx 0.27.2 0.28.1   --import-package httpx caller.py
+refbound --db "$httpx_index" check-calls httpx 0.27.2 0.28.1 --import-package httpx caller.py
 ```
 
 The optional `bm25-scoped` search mode uses only the requested snapshot's lexical statistics. This removes a ranking dependency on other indexed releases. It is retrieval-only and builds a bounded scratch FTS index per query. [Development benchmark](docs/development-benchmark.md)
@@ -131,7 +136,7 @@ uv run --locked --offline refbound --db "$httpx_index" \
 
 ## MCP integration
 
-The local server exposes `list_versions`, `query_evidence`, `compare_api`, `check_calls`, and `verify_citation` over stdio. Its client cannot change the configured index or model paths. Copy the [example configuration](docs/refbound.example.toml) to an operator-managed location. Relative paths resolve from that file.
+The local server exposes `list_versions`, `query_evidence`, `compare_api`, `check_calls`, and `verify_citation` over stdio. Its client cannot change the configured index or model paths. Copy the [example configuration](docs/refbound.example.toml) to an operator-managed location. Relative paths resolve from that file. See the [tool guide](docs/mcp.md).
 
 ```sh
 /absolute/path/to/refbound/.venv/bin/refbound --config /absolute/path/to/refbound.toml mcp
@@ -179,4 +184,4 @@ MCP reads the configured database in read-only mode. A connected coding agent ca
 
 ## License
 
-Original code, fixtures, and artwork use [Apache-2.0](LICENSE). Model rights, external corpus attribution and separately installed dependencies are described in [third-party notices](THIRD_PARTY_NOTICES.md). See the [release notes](docs/release-notes.md) and [contributing guide](CONTRIBUTING.md).
+Original code, fixtures, and artwork use [Apache-2.0](LICENSE). Model rights, external corpus attribution and separately installed dependencies are described in [third-party notices](THIRD_PARTY_NOTICES.md). See the [release notes](docs/release-v1.0.0.md) and [contributing guide](CONTRIBUTING.md).
