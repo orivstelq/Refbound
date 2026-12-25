@@ -1,0 +1,16 @@
+name: Library support
+description: Propose a documentation snapshot or release pair
+body:
+  - type: input
+    id: package
+    attributes:
+      label: Distribution name and exact release pair
+    validations:
+      required: true
+  - type: textarea
+    id: provenance
+    attributes:
+      label: Upstream repository, tags, commit IDs and documentation paths
+      description: Link the license and mention generated or excluded documentation and which workflows you need.
+    validations:
+      required: true

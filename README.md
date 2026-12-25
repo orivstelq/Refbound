@@ -19,6 +19,7 @@ Install the [v1.0.0 experimental wheel](https://github.com/orivstelq/Refbound/re
 
 ```sh
 uv tool install --python 3.12.16 \
+  --with mcp==2.3.0 --with griffe==2.4.1 \
   https://github.com/orivstelq/Refbound/releases/download/v1.0.0/refbound-1.0.0-py3-none-any.whl
 refbound --version
 refbound init
@@ -27,7 +28,7 @@ refbound doctor
 
 `init` creates `refbound.sqlite3` in the current directory. To keep your index elsewhere, specify `--db /path/to/index.sqlite3` before each command, or use `--config` with the [example TOML](docs/refbound.example.toml). If the shell cannot find the installed command, run `uv tool update-shell` and start a new shell.
 
-The v1.1 development branch adds `refbound demo`, a first query over original sample documentation, and `refbound provision-model generator --plan`, which previews size and hardware guidance without downloading. The demo needs neither models nor an API key.
+The v1.1 release candidate adds `refbound demo`, a first query over original sample documentation, and `refbound provision-model generator --plan`, which previews size and hardware guidance without downloading. The demo needs neither models nor an API key. See the [candidate quickstart and repository audit](docs/platform.md).
 
 ### Source checkout
 
