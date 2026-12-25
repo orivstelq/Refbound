@@ -88,6 +88,8 @@ def _git(path: Path, *args: str) -> str:
             "user.name=Fixture",
             "-c",
             "user.email=fixture@example.invalid",
+            "-c",
+            "maintenance.auto=false",
             *args,
         ],
         capture_output=True,

@@ -56,6 +56,9 @@ def make_repo(path: Path, *, sha256: bool = False) -> Path:
     git(path, "config", "user.name", "Synthetic Fixture")
     git(path, "config", "user.email", "fixture@example.invalid")
     git(path, "config", "core.autocrlf", "false")
+    # Ingestion starts immediately after commit. Do not race detached Git
+    # maintenance for the fixture's object directory.
+    git(path, "config", "maintenance.auto", "false")
     return path
 
 
