@@ -1,0 +1,565 @@
+{
+  "libraries": [
+    {
+      "api_import": "httpx",
+      "api_symbol": "httpx.Client",
+      "capabilities": [
+        "lexical-search",
+        "citation-replay",
+        "partial-static-api",
+        "direct-call-check"
+      ],
+      "exclusions": "Source Markdown, without rendered examples or linked assets.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "BSD-3-Clause",
+      "package": "httpx",
+      "releases": [
+        {
+          "commit": "609df7ecc0f7cb10a1c998aa9c269bba77337c5f",
+          "license_path": "LICENSE.md",
+          "paths": [
+            "docs/",
+            "CHANGELOG.md"
+          ],
+          "smoke_query": "request timeout",
+          "tag": "0.27.2",
+          "version": "0.27.2"
+        },
+        {
+          "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+          "license_path": "LICENSE.md",
+          "paths": [
+            "docs/",
+            "CHANGELOG.md"
+          ],
+          "smoke_query": "request timeout",
+          "tag": "0.28.1",
+          "version": "0.28.1"
+        }
+      ],
+      "repository": "encode/httpx"
+    },
+    {
+      "api_import": "fastapi",
+      "api_symbol": "fastapi.FastAPI",
+      "capabilities": [
+        "lexical-search",
+        "citation-replay",
+        "partial-static-api",
+        "direct-call-check"
+      ],
+      "exclusions": "English tutorial only; injected examples and OpenAPI output are excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "MIT",
+      "package": "fastapi",
+      "releases": [
+        {
+          "commit": "dd4e78ca7b09abdf0d4646fe4697316c021a8b2e",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/en/docs/tutorial/"
+          ],
+          "smoke_query": "query parameters",
+          "tag": "0.99.1",
+          "version": "0.99.1"
+        },
+        {
+          "commit": "f8356d9fffcc728062cc4dbfc905882969bd5123",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/en/docs/tutorial/"
+          ],
+          "smoke_query": "query parameters",
+          "tag": "0.100.0",
+          "version": "0.100.0"
+        }
+      ],
+      "repository": "fastapi/fastapi"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "Selected guides and migration notes; generated or native API references excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "MIT",
+      "package": "pydantic",
+      "releases": [
+        {
+          "commit": "5476a758c8ac59887dbfa3aa1c3481d0a0e20837",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/usage/"
+          ],
+          "smoke_query": "field validation",
+          "tag": "v1.10.15",
+          "version": "1.10.15"
+        },
+        {
+          "commit": "1ab655a54c0defdc5a2a9b13bc90feb6fba78719",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/concepts/",
+            "docs/migration.md"
+          ],
+          "smoke_query": "field validation",
+          "tag": "v2.7.4",
+          "version": "2.7.4"
+        }
+      ],
+      "repository": "pydantic/pydantic"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "User guide and history; generated API and linked fixture trees excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "Apache-2.0",
+      "package": "requests",
+      "releases": [
+        {
+          "commit": "147c8511ddbfa5e8f71bbf5c18ede0c4ceb3bba4",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/user/",
+            "HISTORY.md"
+          ],
+          "smoke_query": "request timeout",
+          "tag": "v2.31.0",
+          "version": "2.31.0"
+        },
+        {
+          "commit": "0e322af87745eff34caffe4df68456ebc20d9068",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/user/",
+            "HISTORY.md"
+          ],
+          "smoke_query": "request timeout",
+          "tag": "v2.32.3",
+          "version": "2.32.3"
+        }
+      ],
+      "repository": "psf/requests"
+    },
+    {
+      "api_import": "flask",
+      "api_symbol": "flask.Flask",
+      "capabilities": [
+        "lexical-search",
+        "citation-replay",
+        "partial-static-api",
+        "direct-call-check"
+      ],
+      "exclusions": "Selected guides and changes only; extension behavior excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "BSD-3-Clause",
+      "package": "flask",
+      "releases": [
+        {
+          "commit": "3205b53c7cf69d17fee49cac6b84978175b7dd73",
+          "license_path": "LICENSE.rst",
+          "paths": [
+            "docs/quickstart.rst",
+            "docs/config.rst",
+            "CHANGES.rst"
+          ],
+          "smoke_query": "routing",
+          "tag": "2.3.3",
+          "version": "2.3.3"
+        },
+        {
+          "commit": "c12a5d874c5a014495eb2db8a73f40037bc813ac",
+          "license_path": "LICENSE.txt",
+          "paths": [
+            "docs/quickstart.rst",
+            "docs/config.rst",
+            "CHANGES.rst"
+          ],
+          "smoke_query": "routing",
+          "tag": "3.0.3",
+          "version": "3.0.3"
+        }
+      ],
+      "repository": "pallets/flask"
+    },
+    {
+      "api_import": "click",
+      "api_symbol": "click.Context",
+      "capabilities": [
+        "lexical-search",
+        "citation-replay",
+        "partial-static-api",
+        "direct-call-check"
+      ],
+      "exclusions": "Static documentation sources; extension and dynamic callback behavior excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "BSD-3-Clause",
+      "package": "click",
+      "releases": [
+        {
+          "commit": "874ca2bc1c30d93a4ac6e36a15ed685eafe89097",
+          "license_path": "LICENSE.rst",
+          "paths": [
+            "docs/",
+            "CHANGES.rst"
+          ],
+          "smoke_query": "command options",
+          "tag": "8.1.7",
+          "version": "8.1.7"
+        },
+        {
+          "commit": "fd183b2ced1cb5857784fe7fb22f4982f671f098",
+          "license_path": "LICENSE.txt",
+          "paths": [
+            "docs/",
+            "CHANGES.rst"
+          ],
+          "smoke_query": "command options",
+          "tag": "8.2.1",
+          "version": "8.2.1"
+        }
+      ],
+      "repository": "pallets/click"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "Documentation and changelog; API inventories exceed the current citation-size limit.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "MIT",
+      "package": "rich",
+      "releases": [
+        {
+          "commit": "7f580bdcf07a3b269a0e786b6a3aa9c804f393cf",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/source/",
+            "CHANGELOG.md"
+          ],
+          "smoke_query": "console markup",
+          "tag": "v13.7.1",
+          "version": "13.7.1"
+        },
+        {
+          "commit": "43d3b04725ab9731727fb1126e35980c62f32377",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/source/",
+            "CHANGELOG.md"
+          ],
+          "smoke_query": "console markup",
+          "tag": "v13.9.4",
+          "version": "13.9.4"
+        }
+      ],
+      "repository": "textualize/rich"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "How-to guides and deprecations; generated API and cross-package re-exports excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "MIT",
+      "package": "pytest",
+      "releases": [
+        {
+          "commit": "81653ee385f4c62ee7e64502a7b7530096553115",
+          "license_path": "LICENSE",
+          "paths": [
+            "doc/en/how-to/",
+            "doc/en/deprecations.rst"
+          ],
+          "smoke_query": "fixture scope",
+          "tag": "8.1.1",
+          "version": "8.1.1"
+        },
+        {
+          "commit": "b55ab2aabb68c0ce94c3903139b062d0c2790152",
+          "license_path": "LICENSE",
+          "paths": [
+            "doc/en/how-to/",
+            "doc/en/deprecations.rst"
+          ],
+          "smoke_query": "fixture scope",
+          "tag": "8.3.5",
+          "version": "8.3.5"
+        }
+      ],
+      "repository": "pytest-dev/pytest"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "Repository usage documents only; service, model and runtime behavior excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "Apache-2.0",
+      "package": "openai",
+      "releases": [
+        {
+          "commit": "f7ccce126325ea35b6e5224ab954652c97a74896",
+          "license_path": "LICENSE",
+          "paths": [
+            "README.md"
+          ],
+          "smoke_query": "chat completion",
+          "tag": "v0.28.1",
+          "version": "0.28.1"
+        },
+        {
+          "commit": "08b8179a6b3e46ca8eb117f819cc6563ae74e27d",
+          "license_path": "LICENSE",
+          "paths": [
+            "README.md",
+            "api.md"
+          ],
+          "smoke_query": "chat completion",
+          "tag": "v1.0.0",
+          "version": "1.0.0"
+        }
+      ],
+      "repository": "openai/openai-python"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "ORM queries and series release notes only; no Django application is loaded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "BSD-3-Clause",
+      "package": "django",
+      "releases": [
+        {
+          "commit": "6f9fea33137fee6416ff43b775aa9567440a23d3",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/topics/db/queries.txt",
+            "docs/releases/4.2.txt"
+          ],
+          "smoke_query": "queryset filtering",
+          "tag": "4.2.16",
+          "version": "4.2.16"
+        },
+        {
+          "commit": "c499184f198df8deb8b5f7282b679babef8384ff",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/topics/db/queries.txt",
+            "docs/releases/5.1.txt"
+          ],
+          "smoke_query": "queryset filtering",
+          "tag": "5.1.2",
+          "version": "5.1.2"
+        }
+      ],
+      "repository": "django/django"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "Migration and connection guides only; Sphinx output and extensions excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "MIT",
+      "package": "sqlalchemy",
+      "releases": [
+        {
+          "commit": "dfe401fd471323638ad3e1b1027d89e01fcbeef5",
+          "license_path": "LICENSE",
+          "paths": [
+            "doc/build/changelog/migration_20.rst",
+            "doc/build/core/connections.rst"
+          ],
+          "smoke_query": "connection execute",
+          "tag": "rel_1_4_54",
+          "version": "1.4.54"
+        },
+        {
+          "commit": "66e31814644bad95c8cda853f03088f59be0053d",
+          "license_path": "LICENSE",
+          "paths": [
+            "doc/build/changelog/migration_20.rst",
+            "doc/build/core/connections.rst"
+          ],
+          "smoke_query": "connection execute",
+          "tag": "rel_2_0_36",
+          "version": "2.0.36"
+        }
+      ],
+      "repository": "sqlalchemy/sqlalchemy"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "Broadcasting and 2.0 migration guides; generated and native declarations excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "BSD-3-Clause",
+      "package": "numpy",
+      "releases": [
+        {
+          "commit": "9815c16f449e12915ef35a8255329ba26dacd5c0",
+          "license_path": "LICENSE.txt",
+          "paths": [
+            "doc/source/user/basics.broadcasting.rst"
+          ],
+          "smoke_query": "broadcasting arrays",
+          "tag": "v1.26.4",
+          "version": "1.26.4"
+        },
+        {
+          "commit": "854252ded83e6b9c21c4ee80558d354d8a72484c",
+          "license_path": "LICENSE.txt",
+          "paths": [
+            "doc/source/user/basics.broadcasting.rst",
+            "doc/source/numpy_2_0_migration_guide.rst"
+          ],
+          "smoke_query": "broadcasting arrays",
+          "tag": "v2.0.2",
+          "version": "2.0.2"
+        }
+      ],
+      "repository": "numpy/numpy"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "Merge, indexing and release guides; native declarations and generated examples excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "BSD-3-Clause",
+      "package": "pandas",
+      "releases": [
+        {
+          "commit": "2e218d10984e9919f0296931d92ea851c6a6faf5",
+          "license_path": "LICENSE",
+          "paths": [
+            "doc/source/user_guide/merging.rst",
+            "doc/source/user_guide/indexing.rst"
+          ],
+          "smoke_query": "merge join",
+          "tag": "v1.5.3",
+          "version": "1.5.3"
+        },
+        {
+          "commit": "0f437949513225922d851e9581723d82120684a6",
+          "license_path": "LICENSE",
+          "paths": [
+            "doc/source/user_guide/merging.rst",
+            "doc/source/user_guide/indexing.rst",
+            "doc/source/whatsnew/v2.0.0.rst"
+          ],
+          "smoke_query": "merge join",
+          "tag": "v2.0.3",
+          "version": "2.0.3"
+        }
+      ],
+      "repository": "pandas-dev/pandas"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "Linear model guide and series notes; generated and native API declarations excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "BSD-3-Clause",
+      "package": "scikit-learn",
+      "releases": [
+        {
+          "commit": "8721245511de2f225ff5f9aa5f5fadce663cd4a3",
+          "license_path": "COPYING",
+          "paths": [
+            "doc/modules/linear_model.rst",
+            "doc/whats_new/v1.4.rst"
+          ],
+          "smoke_query": "linear regression",
+          "tag": "1.4.2",
+          "version": "1.4.2"
+        },
+        {
+          "commit": "156ef141f3b270edb06c8ae9af37c55253c0aabe",
+          "license_path": "COPYING",
+          "paths": [
+            "doc/modules/linear_model.rst",
+            "doc/whats_new/v1.5.rst"
+          ],
+          "smoke_query": "linear regression",
+          "tag": "1.5.2",
+          "version": "1.5.2"
+        }
+      ],
+      "repository": "scikit-learn/scikit-learn"
+    },
+    {
+      "api_import": null,
+      "api_symbol": null,
+      "capabilities": [
+        "lexical-search",
+        "citation-replay"
+      ],
+      "exclusions": "Core README and migration text; notebooks, JSX rendering and integrations excluded.",
+      "indexing_status": "source-and-lexical-citation-smoke-verified",
+      "license": "MIT",
+      "package": "langchain",
+      "releases": [
+        {
+          "commit": "5c07a96de1f594c6748ab81ae03c3e7fa88d2b71",
+          "license_path": "libs/langchain/LICENSE",
+          "paths": [
+            "libs/langchain/README.md"
+          ],
+          "smoke_query": "chains",
+          "tag": "langchain==0.1.20",
+          "version": "0.1.20"
+        },
+        {
+          "commit": "76e1dc7e5342f4b993815f1726523272b5c10926",
+          "license_path": "libs/langchain/LICENSE",
+          "paths": [
+            "libs/langchain/README.md",
+            "docs/docs/versions/v0_2/index.mdx"
+          ],
+          "smoke_query": "chains",
+          "tag": "langchain==0.2.17",
+          "version": "0.2.17"
+        }
+      ],
+      "repository": "langchain-ai/langchain"
+    }
+  ],
+  "response_schema_version": 1
+}

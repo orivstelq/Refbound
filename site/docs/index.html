@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentation · Refbound</title>
+  <link rel="icon" href="../assets/refbound-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+  <script defer src="filter.js"></script>
+</head>
+<body>
+  <header class="page masthead">
+    <a href="../" aria-label="Refbound home"><img src="../assets/refbound.svg" width="144" height="40" alt="Refbound"></a>
+    <nav aria-label="Main"><a href="../">Overview</a><a aria-current="page" href="./">Documentation</a><a href="../libraries/">Supported Libraries</a><a href="../demo/">Interactive Demo</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
+  </header>
+  <main class="page demo">
+    <h1>Documentation</h1>
+    <nav class="demo-nav" aria-label="Documentation sections"><a href="#quickstart">Quickstart</a><a href="#first-query">First query</a><a href="#guides">Guides and reference</a></nav>
+    <section class="panel" id="quickstart">
+      <h2>Install the published wheel</h2>
+      <p>Install uv and Git, then use the experimental v1.0.0 distribution on Python 3.12. macOS arm64 and Linux x86-64 are the verified release targets.</p>
+      <pre><code>uv tool install --python 3.12.16 \
+  --with mcp==2.3.0 --with griffe==2.4.1 \
+  https://github.com/orivstelq/Refbound/releases/download/v1.0.0/refbound-1.0.0-py3-none-any.whl
+refbound --version</code></pre>
+      <p>Run <code>uv tool update-shell</code> and open a new shell if the command is missing. Use <code>refbound --db /path/to/index.sqlite3</code> to select an operator-managed database.</p>
+    </section>
+    <section class="panel" id="first-query">
+      <h2>Search exact-version HTTPX documentation</h2>
+      <p>Run from a new working directory. The Git command fetches the upstream object store without checking out source. Refbound checks the pinned commit and reads documentation from Git objects.</p>
+      <pre><code>git clone --bare --depth 1 --branch 0.28.1 \
+  https://github.com/encode/httpx.git httpx-0.28.1.git
+refbound init
+refbound ingest --repo httpx-0.28.1.git --repository encode/httpx \
+  --ref 26d48e0634e6ee9cdc0533996db289ce4b430177 --package httpx --version 0.28.1
+refbound query httpx 'request timeout' --version 0.28.1 --mode bm25
+refbound doctor</code></pre>
+      <p>Passages include source paths, spans and citation identities. Replay an exported citation with <code>refbound verify-citation httpx --version 0.28.1 citation.json</code>.</p>
+    </section>
+    <section class="panel" id="guides">
+      <h2>Guides and reference</h2>
+      <div id="guide-filter" hidden><label>Filter guides<input id="guide-query" type="search" maxlength="80"></label><p id="guide-count" role="status"></p></div>
+      <ul class="guide-list" id="guide-list">
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/cli.md">CLI reference</a><p>Configuration, source ingestion, exact pins and readiness.</p></li>
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/ask.md">Search and local answers</a><p>Model settings, provisioning, verifying an answer and interpreting abstention.</p></li>
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/upgrade-audit.md">Dependency upgrades</a><p>Compare declarations and check call-site compatibility before merging.</p></li>
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/mcp.md">MCP client setup</a><p>Claude Code, Codex, Cursor and the official SDK stdio client.</p></li>
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/architecture.md">Architecture</a><p>Immutable Git sources, SQLite, FTS5, sqlite-vec, ONNX and Griffe.</p></li>
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/development-benchmark.md">Performance</a><p>Exact-snapshot lexical ranking and reproducible development measurements.</p></li>
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/evaluation.md">Evaluation and limitations</a><p>Acceptance criteria, provenance, semantic correctness and independent review.</p></li>
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/SECURITY.md">Security and troubleshooting</a><p>Trust boundaries, resource caps, supported input and disclosure.</p></li>
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/CONTRIBUTING.md">Contributing</a><p>Repository setup and verification for maintainers and new contributors.</p></li>
+      </ul>
+    </section>
+  </main>
+  <footer class="page footer"><p>Experimental release. Independent review and held-out scoring are pending.</p></footer>
+</body>
+</html>
