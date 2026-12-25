@@ -6,7 +6,7 @@ Start `refbound --config /absolute/path/to/refbound.toml mcp` with a local MCP c
 | --- | --- |
 | `list_libraries` | Curated upstream sources, exact versions, commits, and checked capabilities. Optional `package` narrows the list. |
 | `list_versions` | Indexed exact package/version bindings and commits. |
-| `query_evidence` | Ranked exact-scope documentation evidence. Candidate `mode` values `bm25` and `bm25-scoped` work without models and leave sufficiency unassessed. The default remains `hybrid`. |
+| `query_evidence` | Ranked exact-scope documentation evidence. The `bm25` and `bm25-scoped` modes work without models and leave sufficiency unassessed. The default is `hybrid`. |
 | `compare_api` | Static API comparison with before/after citations. |
 | `check_calls` | Static argument binding report for supplied Python text. Source is parsed rather than executed. |
 | `inspect_dependencies` | PEP 621 and PEP 735 declarations from bounded inline `pyproject` text; optional `package` filter. It does not read repository paths. |
@@ -14,7 +14,7 @@ Start `refbound --config /absolute/path/to/refbound.toml mcp` with a local MCP c
 
 Stdout carries MCP protocol frames. The configured SQLite index is read-only. The tool surface does not ingest content, provision models, or generate answers. Calls may return unavailable, invalid, unknown, or inconclusive results; clients should preserve those states. Citation replay proves provenance within the index and leaves semantic evaluation to the reader. A connected client can transmit retrieved source under its own settings. [Security model](../SECURITY.md)
 
-Example tool arguments after adding HTTPX with the candidate CLI:
+Example tool arguments after adding HTTPX with the v1.1 CLI:
 
 ```json
 {

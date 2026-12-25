@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+- Add an installed, model-free demo and local model provisioning plans.
+- Add a curated registry covering 15 Python libraries and 30 exact-version documentation selections.
+- Audit dependency declarations and supported Python calls across a local repository. Return per-file findings and verified before-and-after declaration citations.
+- Add model-free read-only MCP retrieval, curated registry discovery and inline dependency inspection.
+- Add browser-side lexical retrieval, exact-version selection and citation inspection to the GitHub Pages demo.
+- Version the [publication policy](docs/release-policy-v2.md) and use a separate source-first evaluation protocol. M6 and prior releases retain their original review status.
+
 ## 1.0.0 (experimental)
 
 - Adds a static product site and interactive demo with recorded, citation-verified HTTPX and synthetic development outputs.

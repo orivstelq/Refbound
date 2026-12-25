@@ -1,15 +1,18 @@
-# v1.1 candidate: local documentation and dependency analysis
+# v1.1 quickstart: local documentation and dependency analysis
 
-For a candidate wheel and its hash-locked runtime requirements, create an isolated environment. Substitute the directory containing the verified candidate assets:
+From the directory containing the v1.1 wheel and its hash-locked runtime requirements, create an isolated environment. Verified targets are CPython 3.12 on Linux x86-64 and macOS arm64. Use the published v1.0.0 prerelease until the v1.1 release gates pass and its assets are available.
 
 ```sh
 uv venv --python 3.12.16 .refbound-env
 uv pip sync --python .refbound-env/bin/python --require-hashes requirements.txt
-uv pip install --no-deps --python .refbound-env/bin/python refbound-1.1.0rc1-py3-none-any.whl
+uv pip install --no-deps --python .refbound-env/bin/python refbound-1.1.0-py3-none-any.whl
+PATH="$PWD/.refbound-env/bin:$PATH"
 .refbound-env/bin/refbound demo
 ```
 
 The demo creates, queries and removes an isolated index of original Lantern documentation. It needs Git and Python, with no external service, committed checkout, model files, or API key. Its JSON includes the resolved version and original source span. It does not assess answerability.
+
+For a venv installation, keep the index outside the venv so it survives replacement of that environment. To uninstall only the application from that venv, run `uv pip uninstall --python .refbound-env/bin/python refbound`. To remove a `uv tool` installation instead, run `uv tool uninstall refbound`. Neither command removes your index, configuration or optional model files.
 
 ## Add a curated release
 
@@ -22,7 +25,9 @@ git clone --bare --single-branch --depth 1 --branch 0.28.1 \
   https://github.com/encode/httpx.git httpx-0.28.1.git
 refbound add httpx --version 0.27.2 --repo httpx-0.27.2.git --api
 refbound add httpx --version 0.28.1 --repo httpx-0.28.1.git --api
-refbound query httpx "request timeout" --version 0.28.1 --mode bm25
+refbound query httpx "request timeout" --version 0.28.1 --mode bm25 > evidence.json
+python3 -c 'import json; e=json.load(open("evidence.json")); print(json.dumps(e["evidence"][0]["occurrences"][0]))' > citation.json
+refbound verify-citation httpx --version 0.28.1 citation.json
 refbound doctor
 ```
 
