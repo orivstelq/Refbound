@@ -106,7 +106,9 @@ thing()
         ("foo.bar.core.op", 0, None),
         ("foo.bar.b", 1, None),
         ("foo.bar.Client", 0, None),
+        ("foo.bar.Client.get", 1, None),
     ]
+    assert calls[-1].receiver == "foo.bar.Client"
     assert scan("import httpxc\nhttpxc.Client()") == ()
 
 

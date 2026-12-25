@@ -254,7 +254,23 @@ def publish_snapshot(
     target: PackageVersion,
     requested_ref: str,
     prepared: Snapshot,
+    *,
+    check_paths: bool = False,
 ) -> Binding:
+    def confirm_paths(snapshot_id: int) -> None:
+        if not check_paths:
+            return
+        indexed = {
+            row[0]
+            for row in db.execute(
+                "SELECT path FROM source_files WHERE snapshot_id = ?", (snapshot_id,)
+            )
+        }
+        if indexed != {document.path for document in prepared.documents}:
+            raise RefboundError(
+                "the stored snapshot has different documentation paths; use a new index"
+            )
+
     with transaction(db, write=True):
         bound = lookup_version(db, target.package, target.version)
         if bound is not None:
@@ -263,6 +279,7 @@ def publish_snapshot(
                     f"{bound.package} {bound.version} already binds to "
                     f"{bound.repository}@{bound.commit}"
                 )
+            confirm_paths(bound.snapshot_id)
             return bound
 
         db.execute(
@@ -285,6 +302,7 @@ def publish_snapshot(
                 _insert_document(db, snapshot_id, document)
         else:
             snapshot_id = row[0]
+            confirm_paths(snapshot_id)
         _validate_snapshot(db, snapshot_id)
         db.execute(
             """
@@ -321,13 +339,15 @@ def ingest(
     package: str,
     version: str,
     limits: Limits,
+    *,
+    sources: tuple[str, ...] = (),
 ) -> Binding:
     identity = repository_key(repository)
     target = exact_version(package, version)
-    # Git reads and Markdown parsing finish before any write lock is acquired.
-    prepared = prepare_snapshot(repo, ref, limits)
+    # Git reads and documentation parsing finish before any write lock is acquired.
+    prepared = prepare_snapshot(repo, ref, limits, sources)
     with connection(database, "rw") as db:
-        return publish_snapshot(db, identity, target, ref, prepared)
+        return publish_snapshot(db, identity, target, ref, prepared, check_paths=bool(sources))
 
 
 def inspect(db: sqlite3.Connection) -> Inventory:
@@ -521,7 +541,7 @@ def citations(
                     source_chain.pop()
                 source_chain.append(SourceHeading(item.title, item.level, item.line))
             if chain != tuple(source_chain):
-                raise RefboundError("indexed headings differ from verified Markdown source")
+                raise RefboundError("indexed headings differ from verified documentation source")
         expected_heading = ""
         for heading in chain:
             expected_heading = _breadcrumb(expected_heading, heading.title)

@@ -883,7 +883,7 @@ wheels = [
 
 [[package]]
 name = "refbound"
-version = "1.0.0"
+version = "1.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastembed" },
@@ -893,6 +893,7 @@ dependencies = [
     { name = "onnxruntime" },
     { name = "packaging" },
     { name = "sqlite-vec" },
+    { name = "tokenizers" },
 ]
 
 [package.dev-dependencies]
@@ -904,13 +905,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fastembed" },
-    { name = "griffe" },
+    { name = "fastembed", specifier = "==0.9.1" },
+    { name = "griffe", specifier = "==2.4.1" },
     { name = "markdown-it-py" },
-    { name = "mcp" },
-    { name = "onnxruntime" },
+    { name = "mcp", specifier = "==2.3.0" },
+    { name = "onnxruntime", specifier = "==1.32.0" },
     { name = "packaging" },
     { name = "sqlite-vec" },
+    { name = "tokenizers", specifier = "==0.23.3" },
 ]
 
 [package.metadata.requires-dev]

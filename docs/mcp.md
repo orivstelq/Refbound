@@ -4,10 +4,25 @@ Start `refbound --config /absolute/path/to/refbound.toml mcp` with a local MCP c
 
 | Tool | Result |
 | --- | --- |
+| `list_libraries` | Curated upstream sources, exact versions, commits, and checked capabilities. Optional `package` narrows the list. |
 | `list_versions` | Indexed exact package/version bindings and commits. |
-| `query_evidence` | Ranked exact-scope Markdown evidence. `bm25` and `bm25-scoped` work without models. |
+| `query_evidence` | Ranked exact-scope documentation evidence. The `bm25` and `bm25-scoped` modes work without models and leave sufficiency unassessed. The default is `hybrid`. |
 | `compare_api` | Static API comparison with before/after citations. |
 | `check_calls` | Static argument binding report for supplied Python text. Source is parsed rather than executed. |
+| `inspect_dependencies` | PEP 621 and PEP 735 declarations from bounded inline `pyproject` text; optional `package` filter. It does not read repository paths. |
 | `verify_citation` | Replay a typed reference and exact quote against the specified version. |
 
 Stdout carries MCP protocol frames. The configured SQLite index is read-only. The tool surface does not ingest content, provision models, or generate answers. Calls may return unavailable, invalid, unknown, or inconclusive results; clients should preserve those states. Citation replay proves provenance within the index and leaves semantic evaluation to the reader. A connected client can transmit retrieved source under its own settings. [Security model](../SECURITY.md)
+
+Example tool arguments after adding HTTPX with the v1.1 CLI:
+
+```json
+{
+  "package": "httpx",
+  "version": "0.28.1",
+  "query": "How can I disable a request timeout?",
+  "mode": "bm25"
+}
+```
+
+The engineering check uses the locked official Python SDK client against an installed executable. The branded client configurations in the README are setup examples; see the [candidate verification record](v1.1-status.md) for which clients were actually exercised.

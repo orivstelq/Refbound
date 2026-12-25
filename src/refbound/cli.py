@@ -30,9 +30,10 @@ from refbound.embeddings import REPRESENTATION, ModelSettings, embedding_runtime
 from refbound.generator import GeneratorSettings
 from refbound.inputs import InputError, Limits, RefboundError
 from refbound.materialize import materialize
-from refbound.model_artifacts import MODELS, provision
-from refbound.policy import DEFAULT_POLICY
+from refbound.model_artifacts import MODELS, model_plan, provision
+from refbound.policy import DEFAULT_POLICY, MINILM_ANSWER_POLICY
 from refbound.ranking import RetrievalSettings, symbol_score
+from refbound.registry import add_snapshot, catalogue, get_release
 from refbound.reranker import RerankSettings, reranking_runtime
 from refbound.resolution import resolve_version
 from refbound.retrieval import TrustRun, query
@@ -141,7 +142,11 @@ def _settings(args: argparse.Namespace) -> Settings:
             retrieval = RetrievalSettings(**retrieval_options)
             reranker = RerankSettings(**rerank_options)
             if "policy" not in evidence:
-                policy = DEFAULT_POLICY.with_name(f"{reranker.profile}.json")
+                policy = (
+                    MINILM_ANSWER_POLICY
+                    if reranker.profile == "minilm-v1"
+                    else DEFAULT_POLICY.with_name(f"{reranker.profile}.json")
+                )
             api = ApiLimits(**api_options)
         except TypeError as error:
             raise InputError(f"invalid configuration setting: {error}") from error
@@ -173,6 +178,7 @@ def _parser() -> argparse.ArgumentParser:
         "--db", type=Path, help="SQLite file (overrides config; default refbound.sqlite3)"
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("demo", help="run a verified offline first query without models")
     init = commands.add_parser("init", help="initialize or migrate a database")
     init.add_argument("--api", action="store_true", help="enable static API storage")
     index = commands.add_parser("ingest", help="publish a committed local Git snapshot")
@@ -181,12 +187,33 @@ def _parser() -> argparse.ArgumentParser:
     index.add_argument("--ref", required=True, help="local ref or full commit ID")
     index.add_argument("--package", required=True, help="package distribution name")
     index.add_argument("--version", required=True, help="exact PEP 440 version")
+    index.add_argument(
+        "--docs",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="select a source file or directory prefix ending in / (repeatable)",
+    )
+    libraries = commands.add_parser("libraries", help="list curated exact upstream snapshots")
+    libraries.add_argument("package", nargs="?")
+    add = commands.add_parser(
+        "add", help="index a curated exact version from a local Git object store"
+    )
+    add.add_argument("package")
+    add.add_argument("--version", required=True)
+    add.add_argument(
+        "--repo", type=Path, required=True, help="local Git repository or shallow bare clone"
+    )
+    add.add_argument(
+        "--api", action="store_true", help="also build a supported static API inventory"
+    )
     commands.add_parser("list", help="list exact package bindings and commits")
     commands.add_parser("inspect", help="verify integrity and show snapshot statistics")
     commands.add_parser("doctor", help="report offline index, model, policy and MCP readiness")
     commands.add_parser("mcp", help="serve read-only evidence and API tools over stdio")
     models = commands.add_parser("provision-model", help="download and verify a pinned local model")
     models.add_argument("kind", nargs="?", choices=tuple(MODELS), default="embedding")
+    models.add_argument("--plan", action="store_true", help="report resource needs without writes")
     vectors = commands.add_parser(
         "build-vectors", help="activate vectors for one exact indexed version"
     )
@@ -250,6 +277,22 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument(
         "symbols", nargs="+", metavar="SYMBOL", help=f"1 to {MAX_SYMBOLS} distinct public names"
     )
+    deps = commands.add_parser(
+        "dependencies", help="inspect declared, locked and installed Python metadata"
+    )
+    deps.add_argument("root", type=Path)
+    deps.add_argument("--package")
+    deps.add_argument("--site-packages", type=Path)
+    repo_audit = commands.add_parser(
+        "audit-repo", help="audit direct Python calls across a repository"
+    )
+    repo_audit.add_argument("package")
+    repo_audit.add_argument("to_version")
+    repo_audit.add_argument("root", type=Path)
+    repo_audit.add_argument("--from-version")
+    repo_audit.add_argument("--import-package", required=True)
+    repo_audit.add_argument("--site-packages", type=Path)
+    repo_audit.add_argument("--json", action="store_true")
     verify = commands.add_parser("verify-citation", help="verify one exported citation")
     verify.add_argument("package")
     verify.add_argument("--version", required=True)
@@ -374,6 +417,31 @@ def main(argv: list[str] | None = None) -> int:
             )
             if result["database"]["status"] != "ready":
                 exit_code = 1
+        elif args.command == "demo":
+            from refbound.demo import first_query
+
+            result = first_query()
+        elif args.command == "libraries":
+            result = catalogue(args.package)
+        elif args.command == "add":
+            library, release = get_release(args.package, args.version)
+            if args.api and library.api_import is None:
+                raise InputError("this curated library has documentation coverage only")
+            binding = add_snapshot(db_path, args.repo, library, release, settings.limits)
+            result = {"binding": asdict(binding)}
+            if args.api and library.api_import is not None:
+                result["api"] = asdict(
+                    build_api(
+                        db_path,
+                        binding.package,
+                        binding.version,
+                        args.repo,
+                        library.api_import,
+                        repository=binding.repository,
+                        limits=settings.limits,
+                        settings=settings.api,
+                    )
+                )
         elif args.command == "init":
             mode = initialize(db_path, api=args.api)
             with connection(db_path) as db:
@@ -387,15 +455,15 @@ def main(argv: list[str] | None = None) -> int:
                 args.package,
                 args.version,
                 settings.limits,
+                sources=tuple(args.docs),
             )
             result = asdict(binding)
         elif args.command == "provision-model":
             manifest = MODELS[args.kind]
-            provision(manifest, settings.model.root.resolve() / args.kind)
-            result = {
-                "artifact_revision": manifest.revision,
-                "files": len(manifest.files),
-            }
+            result = model_plan(args.kind)
+            if not args.plan:
+                print(json.dumps(result, indent=2), file=sys.stderr, flush=True)
+                provision(manifest, settings.model.root.resolve() / args.kind)
             if args.kind == "embedding":
                 result["representation_fingerprint"] = REPRESENTATION.fingerprint()
             else:
@@ -487,6 +555,26 @@ def main(argv: list[str] | None = None) -> int:
             )
             if result["summary"]["invalid_symbols"]:
                 exit_code = 1
+        elif args.command == "dependencies":
+            from refbound.repository import dependencies
+
+            result = dependencies(args.root, args.package, args.site_packages)
+        elif args.command == "audit-repo":
+            from refbound.repository import audit_repository, format_report
+
+            result = audit_repository(
+                db_path,
+                args.root,
+                args.package,
+                args.to_version,
+                args.import_package,
+                old=args.from_version,
+                site_packages=args.site_packages,
+            )
+            exit_code = {"breaking": 3, "inconclusive": 4, "binds-both": 0}[result["verdict"]]
+            if not args.json:
+                print(format_report(result))
+                return exit_code
         elif args.command == "compare":
             report, result = compare_index(
                 db_path, args.package, args.from_version, args.to_version, args.symbol

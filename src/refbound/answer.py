@@ -3,6 +3,7 @@
 import sqlite3
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from time import monotonic
 
 from refbound.application import decode_json, query_index
 from refbound.embeddings import ModelSettings, embedding_runtime
@@ -12,19 +13,22 @@ from refbound.generator import (
     GeneratorSettings,
     examples,
     generate,
+    parse_selections,
 )
 from refbound.grounding import Claim as Claim
 from refbound.grounding import (
     direct_rationale,
+    excerpt_choices,
     grounded_claim,
     lifecycle_answers,
     missing_rationale,
 )
 from refbound.inputs import InputError, RefboundError
+from refbound.propositions import Stance, explicit_proposition
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings, reranking_runtime
 from refbound.resolution import Diagnostic, resolve_version
-from refbound.retrieval import QueryResult, TrustRun
+from refbound.retrieval import QueryResult, Trace, TrustRun
 from refbound.signals import facets, warnings
 from refbound.store import Binding, Citation, verify_citation
 
@@ -44,6 +48,7 @@ class Answer:
     policy_fingerprint: str | None = None
     generator: str | None = None
     response_schema_version: int = 1
+    facet_outcomes: dict[str, Stance] = field(default_factory=dict)
 
     def failure(self, verdict: str, code: str, message: str) -> "Answer":
         return replace(self, verdict=verdict, diagnostics=(Diagnostic(code, message[:500]),))
@@ -54,12 +59,18 @@ def parse_claims(raw: str, data: GenerationInput) -> tuple[Claim, ...]:
     if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_OUTPUT_BYTES:
         raise ValueError("invalid response size")
     value = decode_json(raw)
+    if (
+        isinstance(value, dict)
+        and value.keys() == {"claims", "abstain"}
+        and value["claims"] == []
+        and value["abstain"] is True
+    ):
+        return ()
     if not isinstance(value, dict) or value.keys() != {"claims"}:
         raise ValueError("expected claims object")
     rows = value["claims"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 8:
         raise ValueError("expected one to eight claims")
-    supplied = data.passages
     snippets = examples(data)
     if snippets:
         row = rows[0]
@@ -76,23 +87,7 @@ def parse_claims(raw: str, data: GenerationInput) -> tuple[Claim, ...]:
         if warnings(snippet):
             raise ValueError("unsafe example")
         return (Claim(snippet, "S1"),)
-    result = []
-    for row in rows:
-        if not isinstance(row, dict) or row.keys() != {"text", "citation_id"}:
-            raise ValueError("expected a cited claim")
-        text, key = row["text"], row["citation_id"]
-        if (
-            not isinstance(key, str)
-            or key not in supplied
-            or not isinstance(text, str)
-            or not text.strip()
-            or len(text) > 500
-            or not text.isprintable()
-            or warnings(text)
-        ):
-            raise ValueError("invalid claim or citation ID")
-        result.append(Claim(text.strip(), key))
-    return tuple(result)
+    raise ValueError("expected a cited example")
 
 
 def _verified_sources(database: Path, result: QueryResult) -> dict[str, Citation]:
@@ -159,11 +154,26 @@ def ask_index(
     except (RefboundError, OSError, sqlite3.Error, ImportError) as error:
         return answer.failure("RETRIEVAL_UNAVAILABLE", "RETRIEVAL_FAILED", str(error))
 
-    answer = replace(
-        answer,
+    return answer_from_query(database, question, result, model.root, generator)
+
+
+def answer_from_query(
+    database: Path,
+    question: str,
+    result: QueryResult,
+    model_root: Path,
+    generator: GeneratorSettings | None,
+    *,
+    trace: Trace | None = None,
+) -> Answer:
+    """Replay the policy-selected sources before constructing any claim."""
+    assert result.requested_version is not None
+    answer = Answer(
+        result.requested_package,
+        result.requested_version,
+        result.verdict,
+        result.diagnostics,
         scope=result.scope,
-        verdict=result.verdict,
-        diagnostics=result.diagnostics,
         representation_fingerprint=result.representation_fingerprint,
         reranker_fingerprint=result.reranker_fingerprint,
         policy_fingerprint=result.policy_fingerprint,
@@ -181,10 +191,21 @@ def ask_index(
     ):
         return answer.failure("RETRIEVAL_UNAVAILABLE", "POLICY_REQUIRED", "invalid policy decision")
     try:
+        verify_start = monotonic()
         sources = _verified_sources(database, result)
     except (RefboundError, OSError, sqlite3.Error, UnicodeError) as error:
         return answer.failure("RETRIEVAL_UNAVAILABLE", "PROVENANCE_INVALID", str(error))
+    if trace is not None:
+        trace("citation_replay", {"seconds": monotonic() - verify_start, "sources": sources})
     answers = lifecycle_answers(signals.supported_facets, sources)
+    outcomes: dict[str, Stance] = {}
+    for facet in signals.supported_facets:
+        proposition, conflict = explicit_proposition(facet, sources)
+        if proposition:
+            answers[facet] = Claim(proposition.text, proposition.source_id)
+            outcomes[facet] = proposition.stance
+        elif conflict:
+            answers[facet] = None
     remaining = tuple(
         f
         for f in signals.supported_facets
@@ -193,19 +214,50 @@ def ask_index(
     if explanation := direct_rationale(remaining, sources):
         answers.update(dict.fromkeys(remaining, explanation))
         remaining = ()
-    if remaining and generator is None:
+    data = GenerationInput(remaining, {k: s.quote for k, s in sources.items()})
+    snippets = examples(data)
+    if remaining and not snippets:
+        data = replace(data, choices=excerpt_choices(remaining, sources))
+    should_generate = bool(remaining and (snippets or any(data.choices)))
+    if trace is not None:
+        trace(
+            "responsive",
+            {
+                "direct": answers.copy(),
+                "missing_rationales": tuple(
+                    f for f in signals.supported_facets if f not in answers and f not in remaining
+                ),
+                "choices": dict(zip(remaining, data.choices, strict=True)) if data.choices else {},
+                "examples": snippets,
+                "generation_required": should_generate,
+            },
+        )
+    if should_generate and generator is None:
         return answer.failure(
             "GENERATION_UNAVAILABLE",
             "GENERATOR_NOT_CONFIGURED",
             "configure [generator] in the local TOML file",
         )
     try:
-        if remaining and generator is not None:
+        if should_generate and generator is not None:
             answer = replace(answer, generator=generator.model)
-            data = GenerationInput(remaining, {k: s.quote for k, s in sources.items()})
-            proposals = parse_claims(generate(model.root, generator, data), data)
-            for facet in remaining:
-                answers[facet] = grounded_claim(facet, proposals, sources)
+            started = monotonic()
+            raw = generate(model_root, generator, data)
+            generated: dict[str, Claim | None] = {}
+            if snippets:
+                (facet,) = remaining
+                generated[facet] = grounded_claim(facet, parse_claims(raw, data), sources)
+            else:
+                selections = parse_selections(raw, data)
+                for facet, options, index in zip(remaining, data.choices, selections, strict=True):
+                    # Options are already responsive excerpts of replayed sources.
+                    # In particular, a zero remains an abstention for this facet.
+                    if index:
+                        key, excerpt = options[index - 1]
+                        generated[facet] = Claim(excerpt, key)
+            if trace is not None:
+                trace("generation", {"seconds": monotonic() - started, "claims": generated})
+            answers.update(generated)
     except TimeoutError:
         return answer.failure("GENERATION_UNAVAILABLE", "GENERATOR_TIMEOUT", "generation timed out")
     except (RefboundError, OSError) as error:
@@ -238,6 +290,7 @@ def ask_index(
         claims=claims,
         citations={claim.citation_id: sources[claim.citation_id] for claim in claims},
         unsupported=unsupported,
+        facet_outcomes=outcomes,
     )
 
 

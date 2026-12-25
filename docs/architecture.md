@@ -2,12 +2,12 @@
 
 Refbound stores local evidence for immutable versions of Python distributions. It uses a single SQLite store and a stdio boundary for external clients.
 
-1. **Ingest.** Select a local Git repository and ref. Read and verify immutable commit, tree and blob data through isolated Git commands. Parse original UTF-8 Markdown and atomically publish version bindings, snapshot occurrences and FTS rows. Identical chunks can share content storage without sharing version membership.
+1. **Ingest.** Select a local Git repository and ref or a curated release with a pinned commit and documentation selection. Read and verify immutable commit, tree and blob data through isolated Git commands. Parse UTF-8 Markdown, or scoped RST and MDX source, and atomically publish the version binding, snapshot occurrences and FTS rows. Identical chunks can share content storage without sharing version membership.
 2. **Build vectors.** Verify explicitly provisioned model files. Compute reusable CPU embeddings from original chunk content. Activate a complete representation-specific sqlite-vec partition in one transaction.
 3. **Query.** Resolve the exact version. Limit lexical, symbol and dense candidates to its snapshot. Fuse ranks deterministically, rerank a bounded set locally, then apply the configured development-calibrated evidence policy. Validate each span against the original bytes before returning it.
 4. **Compare APIs.** Build a separate static Python inventory from verified Git blobs with locked Griffe. Disable code imports and dynamic inspection. Compare two exact endpoints and distinguish unresolved or incomplete inventories from established additions and removals.
 5. **Verify.** Read immutable scope and source bytes through typed Markdown and API references. Cross-version references fail even when the text or commit is identical.
-6. **Serve.** The CLI and five MCP tools use shared local operations. The MCP process opens the operator's database read-only, with one admission slot for inference and one for other reads. Model sessions initialize lazily. Native work may outlive a deadline until its current batch returns.
+6. **Serve.** The CLI and seven MCP tools use shared local operations. The MCP process opens the operator's database read-only, with one admission slot for inference and one for other reads. Model sessions initialize lazily. Native work may outlive a deadline until its current batch returns.
 7. **Answer.** The CLI replays accepted Markdown citations, sends only supported facets and labeled quotes to a local ONNX worker, then checks the returned claims and resolves the source IDs. [Answer contract](ask.md)
 
 The database supports schemas 1 and 2. Queries keep Markdown and API storage logically separate. The MCP wire protocol, application payload schemas, SQLite schema and package version are independently versioned. [Specification](../SPEC.md), [Security requirements](../SECURITY.md)
@@ -29,4 +29,4 @@ flowchart LR
 
 The caller check shares one read transaction across exact version bindings, API inventories and individual declaration lookups. It deduplicates verified declarations by dotted symbol and uses argument counts and names as inputs. The separate opt-in snapshot lexical search reads exact-snapshot rows and builds a bounded scratch FTS table. The database schema remains at version 2 and older Markdown-only indexes can still be opened.
 
-The browser demo is a static consumer of public development recordings. The [recording probe](../probes/site_demo.py) runs the actual local CLI, verifies its citation identities, and exports a bounded subset of the results. The site has no access to the local index, model runtime, MCP server, or private evaluation artifacts.
+The browser demo performs lexical ranking over a bundled HTTPX and Flask corpus exported by the [corpus probe](../probes/site_corpus.py). Upgrade examples are CLI recordings with verified citations, exported by the [recording probe](../probes/site_demo.py). The site has no access to the local index, model runtime, MCP server, or private evaluation artifacts.

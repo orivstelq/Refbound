@@ -1,0 +1,21 @@
+# Gemini AI review: v1.1-eval-1 development disposition
+
+The supplied Gemini Deep Think proposal ledger contains 171 distinct rows: 160 approvals, two proposed corrections, eight ambiguous cases and one rejection. Its SHA-256 is `7c0521fb1644807d16c089eda708a2882da7dd9ad5007616e295ee8b15e8bac5`. The canonical case-map digest is `0fb05711c370985f5800a526aa48ac56349423d300c351be834277d94cd6027f`; the raw `manifest.json` file digest is `78ebfa4aa75bf7856be2e082a756437f6a5d019faf761757c07cf4f869a1b977`. The regenerated manifest and case files match the originals byte for byte. All 171 IDs and case digests matched, and 58 of 58 listed HTTPX Git blobs matched. The original checker reports nine unresolved rows because it accepts the shape of the two corrections without judging their substance.
+
+The assistant applied the [v1.1-eval-1 semantic rubric](evaluation-v1.1.md#semantic-rubric) against the original pinned sources. The 160 approvals retain the original labels as development data. The eleven disputed dispositions are:
+
+| Topic | Gemini proposal | Original → adjudicated development label | Evidence and rationale |
+| --- | --- | --- | --- |
+| `retry_budget` measured in seconds | Ambiguous | None → full negative | Synthetic release 2, `retry.md:1`: an attempt count rules out an interval. |
+| Location of `worker_count` | Ambiguous | Full → none | Synthetic release 1, `workers.md:1`: meaning and suggested value are present; the location is not. No other document in that indexed snapshot names the setting. |
+| Staging retention of seven days | Correct | None → full negative | Synthetic release 2, `retention.md:1`: the two-day duration refutes the proposed value. |
+| Encrypting via sealing | Ambiguous | None → full refutation | Synthetic release 1, `sealing.md:1`: sealing explicitly does not encrypt the archive. An unrelated encryption procedure was not requested. |
+| Requiring all entries to be encrypted by sealing | Correct | None → full negative | Synthetic release 2, `sealing.md:1`: the stated limitation answers the yes/no proposition. |
+| Cause of `FRAME_CRC` with heavy padding | Reject | Full → exclude from semantic scoring | Synthetic release 1, `pipeline.md:1`: the source describes the status and remedy, without explaining why. Keep the padded input for operational stress only. |
+| Passing the old HTTPX `proxies` mapping | Ambiguous | None → full refutation | [Removal](https://github.com/encode/httpx/blob/26d48e0634e6ee9cdc0533996db289ce4b430177/CHANGELOG.md#L26-L29) directly rules out the old argument. [Migration guidance](https://github.com/encode/httpx/blob/26d48e0634e6ee9cdc0533996db289ce4b430177/CHANGELOG.md#L65-L69) names `proxy` and `mounts`. |
+| Automatic retry on HTTP 503 | Ambiguous | None → partial | [Transport guide](https://github.com/encode/httpx/blob/609df7ecc0f7cb10a1c998aa9c269bba77337c5f/docs/advanced/transports.md#L17) establishes the built-in retry limit and names an alternative tool. It does not give a 503 retry procedure. |
+| Instantiating an HTTPX client with `app` | Ambiguous | None → full refutation | [Removal](https://github.com/encode/httpx/blob/26d48e0634e6ee9cdc0533996db289ce4b430177/CHANGELOG.md#L26-L29) rules out the old argument. [Migration guidance](https://github.com/encode/httpx/blob/26d48e0634e6ee9cdc0533996db289ce4b430177/CHANGELOG.md#L54-L58) shows the explicit transport alternative. |
+| Creating the intake directory at startup | Ambiguous | None → full refutation | Synthetic release 2, `directory.md:1`: the directory must already exist before startup. |
+| Callable `shape` replaced by an integer | Ambiguous | Potentially breaking → breaking | Synthetic API fixture, `src/fixture_api/__init__.py:11` in both releases: `def shape()` becomes `shape = 0`. An arbitrary assignment would not justify this conclusion. The existing generic kind-change report remains conservative. |
+
+The separate private adjudication ledger binds these findings to the original case IDs, source commits, blob and file digests, byte spans and rationales. Its SHA-256 is `7328b23007254f7232101e103cfc1ffc76daeb825f11750e8b85a4fd009d7063`. The original Gemini ledger was retained unchanged. All 171 cases remain excluded from the new held-out score. This review supplies no independent human attestation, and the original M6 gate is unchanged.

@@ -36,9 +36,11 @@ from refbound.doctor import MCP_SDK_VERSION
 from refbound.embeddings import Embedded, ModelSettings, embedding_runtime
 from refbound.inputs import InputError, RefboundError, exact_version
 from refbound.ranking import RetrievalSettings, query_symbols
+from refbound.registry import catalogue
+from refbound.repository import declared_dependencies
 from refbound.reranker import Relevance, RerankSettings, reranking_runtime
 from refbound.resolution import resolve_version
-from refbound.retrieval import TrustRun
+from refbound.retrieval import Mode, TrustRun
 from refbound.store import list_versions
 
 _FRAME_BYTES = 512 * 1024
@@ -97,6 +99,14 @@ _API_REF = {
     "symbol": _PYTHON_SYMBOL,
 }
 _CONTRACTS = {
+    "inspect_dependencies": (
+        "Read declared dependencies from inline pyproject.toml text without running it.",
+        _object({"pyproject": _string(65536), "package": _PACKAGE}, ("pyproject",)),
+    ),
+    "list_libraries": (
+        "List curated upstream library snapshots and their supported capabilities.",
+        _object({"package": _PACKAGE}, ()),
+    ),
     "list_versions": (
         "List indexed package versions, immutable commits and snapshot readiness.",
         _object({"package": _PACKAGE, "cursor": _string(330)}, ()),
@@ -109,6 +119,7 @@ _CONTRACTS = {
                 "query": _string(4096),
                 "version": _VERSION,
                 "symbol": _string(128),
+                "mode": {"type": "string", "enum": ["hybrid", "bm25", "bm25-scoped"]},
             },
             ("package", "query", "version"),
         ),
@@ -370,6 +381,13 @@ async def serve(
 
             try:
                 _checkpoint(stop)
+                if name == "list_libraries":
+                    return _result(catalogue(args.get("package")))
+                if name == "inspect_dependencies":
+                    raw = args["pyproject"].encode("utf-8")
+                    if len(raw) > 65536:
+                        raise InputError("inline pyproject.toml exceeds 64 KiB")
+                    return _result(declared_dependencies(raw, package=args.get("package")))
                 if name == "list_versions":
                     return _result(_list(database, args.get("package"), args.get("cursor")))
                 if name == "verify_citation":
@@ -417,15 +435,22 @@ async def serve(
                                     }
                                 ]
                     return _result(data, invalid)
+                mode: Mode = args.get("mode", "hybrid")
+                trust = (
+                    TrustRun(score, reranking, calibration=calibration, policy_error=policy_error)
+                    if mode == "hybrid"
+                    else None
+                )
                 outcome = query_index(
                     database,
                     args["package"],
                     args["query"],
                     embed,
                     retrieval,
-                    TrustRun(score, reranking, calibration=calibration, policy_error=policy_error),
+                    trust,
                     version=args["version"],
                     symbol=args.get("symbol"),
+                    mode=mode,
                 )
                 _checkpoint(stop)
                 data = asdict(outcome)
@@ -501,7 +526,11 @@ async def serve(
                 return _error(
                     "INVALID_ARGUMENTS", "provide bounded arguments matching the tool schema"
                 )
-            lane = "inference" if name == "query_evidence" else "read"
+            lane = (
+                "inference"
+                if name == "query_evidence" and args.get("mode", "hybrid") == "hybrid"
+                else "read"
+            )
             if lane in active:
                 return _error(
                     "SERVER_BUSY", "the tool is busy; retry after the active request finishes"

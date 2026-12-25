@@ -7,14 +7,14 @@
 - Provision models explicitly from pinned revisions and verify artifact digests before loading. Use data-only ONNX and tokenizer artifacts. Disable remote executable model code and use isolated local caches.
 - Enable SQLite extension loading only while loading an explicitly trusted bundled extension from a verified path. Disable it immediately afterward. Treat native extensions and model parsers as trusted runtime dependencies requiring updates.
 - Disable telemetry. Default to no external generation and no document uploads. Provisioning dependencies and models is an explicit network operation. Retrieval must support offline operation.
-- Serve exactly five read-only tools over MCP stdio for version inventory, evidence, API comparison, static call checking and inline citation verification. The operator chooses the index, policy and model root before startup. Tool inputs cannot override these paths or provision artifacts. Open SQLite in `mode=ro` with `query_only` enabled. SQLite may maintain WAL coordination sidecars. Keep stdout reserved for protocol messages and send operational logs to stderr.
+- Serve only read-only tools over MCP stdio for curated-library and version inventory, evidence, API comparison, static call checking and inline citation verification. The operator chooses the index, policy and model root before startup. Tool inputs cannot override these paths or provision artifacts. Open SQLite in `mode=ro` with `query_only` enabled. SQLite may maintain WAL coordination sidecars. Keep stdout reserved for protocol messages and send operational logs to stderr.
 - Fail closed on unsupported or ambiguous version resolution and invalid evidence provenance. Verify exact snapshot membership and reconstruct quotes from original bytes. Content hashes help with integrity. Delimiters and injection filters cannot establish trust in source instructions or semantic claims.
 
 Report vulnerabilities privately to the maintainers using GitHub private vulnerability reporting if enabled. Avoid public disclosure of exploit details before coordination.
 
 ## Local generation
 
-Only the CLI can invoke the explicitly configured generator. A fixed worker verifies the pinned ONNX graph and tokenizer before loading them. It accepts an input prompt on stdin, runs greedy decoding and exits. It has no tool interface, shell evaluation, remote inference fallback or executable model code. The parent enforces a wall-clock timeout. The worker shares the operator's OS privileges. The native runtime and model parsers remain trusted dependencies.
+Only the CLI can invoke the explicitly configured generator. A fixed worker verifies the pinned ONNX graph and tokenizer before loading them. It accepts prompts on stdin, scores only the permitted single-token choices and exits. It has no tool interface, shell evaluation, remote inference fallback or executable model code. The parent validates the selections and enforces a wall-clock timeout. The worker shares the operator's OS privileges. The native runtime and model parsers remain trusted dependencies.
 
 Passages, questions and generated claims are untrusted data. Validate the complete structured response before displaying any claim. Escape role markers in prompt data and suppress terminal control characters in displayed text. The JSON citation retains the original quote. Never run generated commands automatically. Warnings and citation checks cannot prove that a statement follows from a source.
 
@@ -26,6 +26,10 @@ The server rejects unknown fields and malformed UTF-8, bounds input frames and t
 
 See the [release audit scope and results](docs/m6-verification.md#security-and-supply-chain). Advisory and pattern scans provide point-in-time coverage. Native runtimes, the installed extension trust root, and the client's handling of retrieved content remain part of the deployment boundary.
 
-## Dependency advisory in the v1.0.0 lock
+## Repository and documentation reads
 
-FastEmbed pulls in Pillow 13.0.0. The 2026-12-24 audit reported [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) on macOS arm64 and Linux x86-64. No patched version was listed. The affected Pillow image-math operations are outside Refbound's text embedding, static analysis, and local ONNX generation paths. This is a reachability assessment for Refbound. The advisory still applies to other applications using Pillow's affected image operations in the same environment.
+Repository audits scan a local operator-selected root with bounded non-symlink file reads. They do not import application modules, honor repository tool configuration, expand requirement-file includes, or start a project's Python environment. Installed versions use the operator-selected `.dist-info` metadata. Git-based source ingestion does not check out a repository. A scoped documentation selection excludes Git symlinks and submodule links, and does not render RST directives or MDX components. Browser excerpts are inserted as text, and code examples are recorded data.
+
+## Pillow dependency advisory
+
+FastEmbed 0.9.1 requires Pillow. The 2026-12-25 `uv audit --locked` checks on macOS arm64 and Linux x86-64 both reported [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) against Pillow 13.0.0, with no other findings or adverse project statuses. GitHub lists no fixed version and PyPI's latest release was 13.0.0. Refbound invokes FastEmbed's text embedding and text cross-encoder APIs and has no image-processing entry point. No supported CLI or MCP path calls the affected image-math operations. Removing Pillow while retaining FastEmbed would violate its dependency requirements. The advisory remains applicable to other Python code using the affected Pillow operations in the same environment; this finding is not ignored in the lock audit.
