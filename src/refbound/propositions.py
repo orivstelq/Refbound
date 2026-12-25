@@ -25,12 +25,80 @@ _NEGATIVE = {"not", "never"}
 _MODALS = {"can", "cannot", "must", "should", "may", "could", "will", "would"}
 _COPULA = {"is", "are"}
 
+# This relation distinguishes success of a client call (such as parsing a
+# body) from success of the HTTP status. It never infers denial from silence.
+_CALL = r"(?P<call>[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*)\(\)"
+_PROOF = r"(?:prove|show|indicate|establish|mean)"
+_HTTP_STATUS_QUERY = re.compile(
+    rf"does (?:successful |success of (?:the )?call to )`?{_CALL}`?(?: (?:decoding|parsing))? "
+    rf"{_PROOF} (?:that )?(?:the |my |an? )?HTTP (?:request|response) (?:succeeded|was successful)",
+    re.I,
+)
+_HTTP_STATUS_STATEMENT = re.compile(
+    rf"(?:it should be noted that )?(?:the )?success of (?:the )?call to {_CALL} "
+    rf"(?:(?P<negative>does not) {_PROOF}|indicates|proves|shows|establishes|means) "
+    r"(?:(?:the )?success of (?:the )?(?P<http>HTTP )?response|"
+    r"(?:the )?(?P<http_outcome>HTTP response) (?:success|succeeded))[.!](?= |$)",
+    re.I,
+)
+_HTTP_ERROR = re.compile(r"\bHTTP [45]\d\d\b", re.I)
+_HTTP_QUALIFICATION = re.compile(
+    r"\b(?:except|unless|only|however|otherwise|always|guarantee[sd]?)\b|\bbut\b", re.I
+)
+_HTTP_SENTENCES = re.compile(r"(?<=[.!?]) (?=[A-Z])")
+
 
 @dataclass(frozen=True)
 class Proposition:
     source_id: str
     text: str
     stance: Stance
+
+
+def _explicit_http_status(
+    facet: str, sources: dict[str, Citation]
+) -> tuple[Proposition | None, bool]:
+    """Match a documented implication about the same client call and HTTP outcome."""
+    if (question := _HTTP_STATUS_QUERY.fullmatch(facet)) is None:
+        return None, False
+    call = question["call"]
+    matches: dict[bool, Proposition] = {}
+    for key, source in sources.items():
+        if not in_scope(source) or warnings(source.quote):
+            continue
+        paragraphs = blocks(source.quote.partition("```")[0])
+        for i, paragraph in enumerate(paragraphs):
+            # RST uses double backticks for inline literals. Only normalize
+            # presentation for matching; return the complete source paragraph.
+            text = paragraph.replace("`", "").replace("**", "")
+            if not (statement := _HTTP_STATUS_STATEMENT.match(text)):
+                continue
+            if statement["call"] != call or not (
+                statement["http"] or statement["http_outcome"] or _HTTP_ERROR.search(text)
+            ):
+                continue
+            if len(paragraph) > 500 or not paragraph.isprintable():
+                continue
+            after = text[statement.end() :].lstrip()
+            next_paragraph = paragraphs[i + 1] if i + 1 < len(paragraphs) else ""
+            if (
+                _HTTP_QUALIFICATION.search(after)
+                or _HTTP_QUALIFICATION.match(next_paragraph)
+                or any(
+                    (later := _HTTP_STATUS_STATEMENT.match(sentence)) is not None
+                    and later["call"] == call
+                    and bool(later["negative"]) != bool(statement["negative"])
+                    for sentence in _HTTP_SENTENCES.split(after)
+                )
+            ):
+                return None, True
+            denied = bool(statement["negative"])
+            matches.setdefault(
+                denied, Proposition(key, paragraph, "negative" if denied else "affirmative")
+            )
+    if matches:
+        return (next(iter(matches.values())), False) if len(matches) == 1 else (None, True)
+    return None, False
 
 
 def _words(text: str) -> list[str]:
@@ -149,4 +217,6 @@ def explicit_proposition(
                 matches.setdefault(
                     asserted, Proposition(key, part, "affirmative" if asserted else "negative")
                 )
-    return (next(iter(matches.values())), False) if len(matches) == 1 else (None, bool(matches))
+    if matches:
+        return (next(iter(matches.values())), False) if len(matches) == 1 else (None, True)
+    return _explicit_http_status(facet, sources)

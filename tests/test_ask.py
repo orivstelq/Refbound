@@ -16,7 +16,13 @@ from refbound.application import configured_policy, query_index
 from refbound.cli import main
 from refbound.database import connection
 from refbound.embeddings import Embedded, Embedder
-from refbound.generator import GenerationInput, GeneratorSettings, generate, prompt
+from refbound.generator import (
+    GenerationInput,
+    GeneratorSettings,
+    generate,
+    parse_selections,
+    prompt,
+)
 from refbound.inputs import RefboundError
 from refbound.policy import DEFAULT_POLICY
 from refbound.ranking import RetrievalSettings
@@ -61,14 +67,7 @@ def index(
 
     def fake(root: Path, settings: GeneratorSettings, data: GenerationInput) -> str:
         fixture.calls.append(data)
-        return json.dumps(
-            {
-                "claims": [
-                    {"text": text.strip(), "citation_id": key}
-                    for key, text in data.passages.items()
-                ]
-            }
-        )
+        return json.dumps([int(bool(options)) for options in data.choices])
 
     monkeypatch.setattr(Embedder, "embed", embed)
     monkeypatch.setattr(Reranker, "score", score)
@@ -156,6 +155,21 @@ def test_multiple_claims_keep_their_own_passages(index: Fixture) -> None:
     assert len(payload["claims"]) == len(payload["citations"]) == 2
     for claim in payload["claims"]:
         assert claim["text"] == payload["citations"][claim["citation_id"]]["quote"].strip()
+
+
+def test_model_abstention_cannot_be_replaced_by_another_facet(
+    index: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def select_one(_root: Path, _settings: GeneratorSettings, data: GenerationInput) -> str:
+        assert len(data.questions) == 2
+        assert data.choices[0] == data.choices[1]
+        return "[1, 0]"
+
+    monkeypatch.setattr(answer, "generate", select_one)
+    payload = index.ask(QUESTION + " How long is the default request timeout?")
+    assert payload["verdict"] == "PARTIAL_EVIDENCE"
+    assert payload["unsupported"] == ["How long is the default request timeout"]
+    assert len(payload["claims"]) == len(payload["citations"]) == 1
 
 
 def test_abstention_and_injection_skip_generation(index: Fixture) -> None:
@@ -332,8 +346,7 @@ def test_untrusted_passage_is_only_worker_input(
 
     monkeypatch.setattr(subprocess, "run", worker)
     raw = generate(tmp_path, GeneratorSettings("smollm2-1.7b-q4"), data)
-    result = answer.parse_claims(raw, data)
-    assert result == (answer.Claim(instruction, "S1"),)
+    assert parse_selections(raw, data) == (1,)
     assert not sentinel.exists()
 
 
@@ -347,7 +360,7 @@ def test_invalid_constrained_selection_fails(
     choices = ((("S1", "The default is 42."),),)
     data = GenerationInput(("What is the default?",), {"S1": choices[0][0][1]}, choices)
     with pytest.raises(ValueError):
-        generate(tmp_path, GeneratorSettings("smollm2-1.7b-q4"), data)
+        parse_selections(generate(tmp_path, GeneratorSettings("smollm2-1.7b-q4"), data), data)
 
 
 def test_ask_needs_an_exact_pin(index: Fixture) -> None:
@@ -478,7 +491,7 @@ def test_explicit_conflict_and_partial_evidence(index: Fixture, tmp_path: Path) 
 def test_generator_abstention_is_distinct_from_invalid_output(
     index: Fixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(answer, "generate", lambda *_: '{"claims":[],"abstain":true}')
+    monkeypatch.setattr(answer, "generate", lambda *_: "[0]")
     result = index.ask()
     assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
     assert not result["claims"] and result["generator"]
@@ -628,12 +641,9 @@ def test_recorded_timeout_errors_have_replayable_but_unsupported_claims(
         payload["claims"][0]["text"] = call
         support = {(call, ref): call in disabling}
         assert evaluate(payload, {ref}, support) == Evaluation(1, 0, failures)
-        raw = json.dumps({"claims": payload["claims"]})
-        monkeypatch.setattr(answer, "generate", lambda *_: raw)
-        checked = index.ask("How do I disable timeouts for an individual request?", "5")
-        assert checked["claims"] == [
-            {"text": "Disable timeouts" + disabling.rstrip(), "citation_id": "S1"}
-        ]
+    monkeypatch.setattr(answer, "generate", lambda *_: '[{"text":"httpx.get_json()"}]')
+    checked = index.ask("How do I disable timeouts for an individual request?", "5", code=1)
+    assert not checked["claims"] and checked["diagnostics"][0]["code"] == "INVALID_GENERATION"
 
 
 def test_candidate_policy_needs_explicit_selection(index: Fixture, tmp_path: Path) -> None:
@@ -715,14 +725,10 @@ def test_status_is_rendered_from_accepted_evidence_before_generation(
     assert partial["unsupported"] == ["How many retries"] and not index.calls
 
 
-def test_unsupported_proposal_can_only_use_its_own_source(
+def test_selection_only_uses_the_current_facets_choices(
     index: Fixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def wrong(*args: object) -> str:
-        text = "The default request timeout is 900 seconds."
-        return json.dumps({"claims": [{"text": text, "citation_id": "S1"}]})
-
-    monkeypatch.setattr(answer, "generate", wrong)
+    monkeypatch.setattr(answer, "generate", lambda *_: "[1, 0]")
     result = index.ask(QUESTION + " Where is the cache directory?")
     assert result["verdict"] == "PARTIAL_EVIDENCE"
     assert result["unsupported"] == ["Where is the cache directory"]
@@ -754,6 +760,68 @@ def _add_snapshot(index: Fixture, repo: Path, version: str) -> None:
         commit(repo, version),
     )
     index.run("build-vectors", "demo", "--version", version)
+
+
+@pytest.mark.parametrize("extension,literal", [("md", "`"), ("rst", "``")])
+def test_decoding_success_is_not_http_success(
+    index: Fixture, tmp_path: Path, extension: str, literal: str
+) -> None:
+    from refbound.inputs import Limits
+    from refbound.store import ingest
+
+    repo = make_repo(tmp_path / "status-vs-body")
+    path = repo / f"guide.{extension}"
+    database = index.config.parent / "ask.sqlite"
+    question = "Does successful reply.decode() parsing prove my HTTP request succeeded?"
+    denial = (
+        f"The success of the call to {literal}reply.decode(){literal} does not indicate "
+        "the success of the response.\n"
+        "Successful body parsing is possible even when an HTTP request failed (HTTP 502).\n"
+    )
+    path.write_text(denial)
+    ingest(
+        database,
+        repo,
+        "fixture/ask",
+        commit(repo, "25"),
+        "demo",
+        "25",
+        Limits(),
+        sources=(path.name,),
+    )
+    index.run("build-vectors", "demo", "--version", "25")
+    payload = index.ask(question, "25")
+    assert payload["verdict"] == "SUFFICIENT_EVIDENCE"
+    assert payload["generator"] is None and not index.calls
+    assert payload["facet_outcomes"] == {question.rstrip("?"): "negative"}
+    assert payload["claims"] == [{"text": " ".join(denial.split()), "citation_id": "S1"}]
+    _replay_answer(index, payload)
+
+    # A similar call and a qualified statement cannot prove this proposition.
+    for version, text in (
+        ("26", denial.replace("reply.decode()", "reply.decoder()")),
+        ("27", denial + "\nHowever, this does not apply in strict mode.\n"),
+        (
+            "28",
+            denial
+            + "\nThe success of the call to reply.decode() indicates HTTP response success.\n",
+        ),
+    ):
+        path.write_text(text)
+        ingest(
+            database,
+            repo,
+            "fixture/ask",
+            commit(repo, version),
+            "demo",
+            version,
+            Limits(),
+            sources=(path.name,),
+        )
+        index.run("build-vectors", "demo", "--version", version)
+        result = index.ask(question, version)
+        assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
+        assert not result["claims"] and not result["facet_outcomes"]
 
 
 def _replay_answer(index: Fixture, result: dict[str, Any]) -> None:

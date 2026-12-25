@@ -32,12 +32,12 @@ The v1.1 CLI adds `refbound demo`, a first query over original sample documentat
 
 ### Source checkout
 
-For the checkout-only probes below, use the locked development environment.
+For the checkout-only v1.1.0 probes below, use the unreleased candidate and its locked development environment.
 
 ```sh
 git clone https://github.com/orivstelq/Refbound.git
 cd Refbound
-git checkout v1.0.0
+git checkout release/v1.1.0
 uv sync --locked --python 3.12.16
 uv run --locked --offline refbound --version
 ```

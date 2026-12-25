@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -191,6 +191,7 @@ def decide(
     scoped_sources: dict[str, Citation] | None = None,
     resolve_lifecycle: bool = False,
     resolve_propositions: bool = False,
+    trace: Callable[[str, object], None] | None = None,
 ) -> Decision:
     query_truncated = embedding_truncated or any(row.relevance.query_truncated for row in rows)
     eligible = [
@@ -256,6 +257,21 @@ def decide(
     accepted: list[str] = []
     eligibility = 0
     margin_passes = margin is None or margin >= thresholds.margin
+    if trace is not None:
+        trace(
+            "evidence_policy",
+            {
+                "facets": facets,
+                "thresholds": thresholds,
+                "rows": rows,
+                "history_exclusions": sorted(excluded),
+                "passing": passing,
+                "conflicting_facets": [facets[index] for index in sorted(conflicts)],
+                "verified_propositions": [facets[index] for index in sorted(verified_propositions)],
+                "margin_passes": margin_passes,
+                "query_truncated": query_truncated,
+            },
+        )
     if not query_truncated:
         for row in passing:
             covered = {

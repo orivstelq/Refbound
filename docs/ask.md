@@ -1,6 +1,6 @@
 # Answering from one documentation version
 
-`refbound ask PACKAGE QUESTION --version VERSION [--json]` is a local CLI operation for Git-backed Markdown. No API inventory, running model service or MCP client is required. The [README walkthrough](../README.md#ask-a-question-and-replay-a-citation) creates two original example snapshots, provisions the models and replays a citation.
+`refbound ask PACKAGE QUESTION --version VERSION [--json]` is a local CLI operation for Git-backed documentation. No API inventory, running model service or MCP client is required. The [README walkthrough](../README.md#ask-a-question-and-replay-a-citation) creates two original example snapshots, provisions the models and replays a citation.
 
 ## Use your own snapshot
 
@@ -96,6 +96,12 @@ Unresolved, future and unreleased notices cannot supply a status or set the marg
 
 ### Answer coverage
 
+The direct proposition check recognizes an explicitly documented distinction
+between success of the named call and success of the HTTP response. For
+example, a decoding call may succeed on an HTTP error response. It quotes the
+supporting paragraph and abstains on recognized conflicts or qualifications
+that it cannot resolve.
+
 The final verdict and `unsupported` list reflect the facets covered by the published claims. Ask the value and rationale as separate questions. “Why”, “explain why” and requests for a reason require an explanation for the requested fact. A passage that states a timeout and explains a logging setting supports only the timeout value, even if the explanation appears in parentheses. An explicit explanation such as “because longer waits block the worker” attached to the timeout can support both facets in one claim. The check compares the ordered subject, behavior and value. It can miss paraphrases and complex sentence structures.
 
 When a single verified sentence independently answers a rationale question and any paired value question, Refbound can quote it directly. Direct answers report `generator: null`. This check runs before generation. If a worker is needed, malformed output still produces `GENERATION_UNAVAILABLE` with no claims.
@@ -104,7 +110,7 @@ For each remaining facet, Refbound builds up to eight choices from responsive ex
 
 The fixed ONNX worker receives its prompts on stdin. User data is JSON-encoded with role markers escaped. The total prompt payload is limited to 24 KiB, and each facet's separate context must fit the 2,048-token budget including its one output token. The default timeout covers startup, artifact verification and inference. Set it to 1 to 180 seconds. The `max_tokens` setting accepts 1 to 384; each facet consumes at most one token, and a request with more facets than the budget fails before inference. The parent terminates the worker on timeout.
 
-For prose the decoder scores only the allowed single-token choice numbers. Zero abstains. The parent checks the exact number of selections, their types and their range, then constructs the claim and citation fields from the original choices. The model does not write JSON, quotations or citation IDs. Claim text must be printable, at most 500 characters and pass the content warning checks.
+For prose the decoder scores only the allowed single-token choice numbers. Zero abstains on that facet, even when the same passage answers another facet. The parent checks the exact number of selections, their types and their range, then constructs the claim and citation fields from the original choices. The model does not write JSON, quotations or citation IDs. Claim text must be printable, at most 500 characters and pass the content warning checks.
 
 For a single supported procedure beginning with “How do”, “How can” or “How to”, the same worker can select an example. This requires one accepted passage ending in a Python code block and up to eight short fenced Python examples. Refbound pairs each block with its introductory text and orders the choices by shared words with the question. The decoder scores only the permitted single-token numbers. The worker returns one `citation_id` and one integer `example` in the claims array. The parent validates both, then checks the action and subject against the introduction. A block of separately labeled alternatives can supply a single matching line. Refbound normalizes CRLF to LF and trims trailing whitespace. The 500-character limit and content checks still apply. The original citation preserves every byte.
 

@@ -175,9 +175,13 @@ def generate(root: Path, settings: GeneratorSettings, data: GenerationInput) -> 
         raise RefboundError("local ONNX generation failed; check the locked runtime and memory")
     if len(worker.stdout) > MAX_OUTPUT_BYTES:
         raise ValueError("generator response exceeds the byte budget")
-    raw = worker.stdout.decode("utf-8")
-    if examples(data):
-        return raw
+    return worker.stdout.decode("utf-8")
+
+
+def parse_selections(raw: str, data: GenerationInput) -> tuple[int, ...]:
+    """Validate every facet's choice before using any of them."""
+    if len(raw.encode("utf-8")) > MAX_OUTPUT_BYTES:
+        raise ValueError("generator response exceeds the byte budget")
     choices = json.loads(raw)
     if (
         not isinstance(choices, list)
@@ -188,14 +192,7 @@ def generate(root: Path, settings: GeneratorSettings, data: GenerationInput) -> 
         )
     ):
         raise ValueError("invalid generator choices")
-    claims = [
-        {"citation_id": options[index - 1][0], "text": options[index - 1][1]}
-        for index, options in zip(choices, data.choices, strict=True)
-        if index
-    ]
-    return json.dumps(
-        {"claims": claims} if claims else {"claims": [], "abstain": True}, ensure_ascii=False
-    )
+    return tuple(choices)
 
 
 def _worker(directory: Path, example_count: int, max_tokens: int) -> int:

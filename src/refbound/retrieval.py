@@ -46,6 +46,7 @@ from refbound.vectors import (
 )
 
 Mode = Literal["hybrid", "bm25", "bm25-scoped", "dense"]
+Trace = Callable[[str, object], None]
 RESPONSE_SCHEMA_VERSION = 2
 
 
@@ -57,6 +58,7 @@ class TrustRun:
     diagnostic_candidates: bool = False
     calibration: Calibration | None = None
     policy_error: str | None = None
+    trace: Trace | None = None
 
 
 @dataclass(frozen=True)
@@ -386,6 +388,11 @@ def query(
             fused = weighted_rrf(channels, settings.weights(), settings.rrf_k)
             results = []
             pool_size = trust.settings.candidate_limit if trust is not None else cap
+            if trust is not None and trust.trace is not None:
+                trust.trace(
+                    "retrieval",
+                    {"channels": channels, "fused": fused, "rerank_pool_size": pool_size},
+                )
             check_history = trust is not None and any(status_question(f) for f in facets(question))
             for rank, item in enumerate(fused[:pool_size], start=1):
                 try:
@@ -479,9 +486,12 @@ def _trust_result(
             return _trust_failure(result, "POLICY_INCOMPATIBLE", str(error))
 
     try:
+        started = monotonic()
         reranked, relevance = _rerank(question, baseline.evidence, trust)
     except RefboundError as error:
         return _trust_failure(result, "RERANKER_UNAVAILABLE", str(error))
+    if trust.trace is not None:
+        trust.trace("reranking", {"seconds": monotonic() - started, "candidates": reranked})
     if policy is None:
         return replace(result, evidence=reranked[:limit])
 
@@ -518,6 +528,7 @@ def _trust_result(
         ),
         resolve_lifecycle=policy.decision_rules in (LIFECYCLE_RULES, PROPOSITION_RULES),
         resolve_propositions=policy.decision_rules == PROPOSITION_RULES,
+        trace=trust.trace,
     )
     accepted_items = (item for item in reranked if item.candidate_id in decision.accepted)
     accepted = tuple(

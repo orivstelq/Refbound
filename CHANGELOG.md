@@ -8,6 +8,7 @@
 - Add model-free read-only MCP retrieval, curated registry discovery and inline dependency inspection.
 - Add browser-side lexical retrieval, exact-version selection and citation inspection to the GitHub Pages demo.
 - Version the [publication policy](docs/release-policy-v2.md) and use a separate source-first evaluation protocol. M6 and prior releases retain their original review status.
+- Preserve per-question abstentions from local excerpt selection. Recognize documented denials that distinguish success of a particular client call from the HTTP response status.
 
 ## 1.0.0 (experimental)
 
