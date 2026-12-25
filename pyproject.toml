@@ -18,13 +18,14 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "fastembed",
+    "fastembed==0.9.1",
     "griffe==2.4.1",
     "markdown-it-py",
     "mcp==2.3.0",
-    "onnxruntime",
+    "onnxruntime==1.32.0",
     "packaging",
     "sqlite-vec",
+    "tokenizers==0.23.3",
 ]
 
 [project.scripts]
