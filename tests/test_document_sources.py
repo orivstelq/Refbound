@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from test_m1_store import commit, git
+from test_m1_store import commit, make_repo
 
 from refbound.database import initialize
 from refbound.inputs import Limits, RefboundError
@@ -10,9 +10,7 @@ from refbound.store import ingest, verify_citation
 
 
 def test_scoped_rst_uses_verbatim_bytes_and_does_not_follow_directives(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git(repo, "init", "--quiet", "--initial-branch=main")
+    repo = make_repo(tmp_path / "repo")
     raw = (
         b"Title\r\n=====\r\n\r\n.. include:: ../other.rst\r\n\r\n"
         b"   never read\r\n\r\nWelkin lookup.\r\n"
