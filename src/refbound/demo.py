@@ -58,7 +58,7 @@ def first_query() -> dict[str, Any]:
         index = root / "demo.sqlite3"
         initialize(index)
         ingest(index, repo, "refbound-demo/lantern", "refs/heads/main", "lantern", "2.0", Limits())
-        result = query(index, "lantern", "request timeout", pin="2.0", mode="bm25", result_limit=1)
+        result = query(index, "lantern", "waits 30 seconds", pin="2.0", mode="bm25", result_limit=1)
         if result.scope is None or not result.evidence:
             raise RefboundError("demo index did not return verified documentation; run doctor")
         return asdict(result)

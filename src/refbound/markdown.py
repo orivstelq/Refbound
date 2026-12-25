@@ -1,7 +1,7 @@
 """Prepare bounded Markdown occurrences using source line maps."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from hashlib import sha256
 
@@ -11,6 +11,7 @@ from markdown_it.token import Token
 from refbound.inputs import Limits, RefboundError
 
 _LINE_ENDING = re.compile(rb"\r\n?|\n")
+_RST_ADORNMENT = frozenset("=-~`^\"'+_*:#<>.")
 
 
 @dataclass(frozen=True)
@@ -100,8 +101,80 @@ def notice_blocks(source: str) -> list[str] | None:
     return blocks
 
 
+def _markdown_blocks(source: str) -> Iterator[tuple[int, int, str, int, str]]:
+    tokens = MarkdownIt("commonmark").enable("table").disable("inline").parse(source)
+    for index, token in enumerate(tokens):
+        # A list, table, or quote owns its nested maps.
+        if token.level == 0 and token.map is not None:
+            start, end = token.map
+            if token.type == "heading_open":
+                yield start, end, token.type, int(token.tag[1:]), tokens[index + 1].content.strip()
+            else:
+                yield start, end, token.type, 0, ""
+
+
+def _rst_blocks(raw: bytes, offsets: list[int]) -> Iterator[tuple[int, int, str, int, str]]:
+    """Collect outer source spans without interpreting directives, roles or substitutions."""
+    lines = [
+        raw[start:end].decode("utf-8").rstrip("\r\n")
+        for start, end in zip(offsets, offsets[1:], strict=False)
+    ]
+    levels: dict[tuple[str, bool], int] = {}
+
+    def adornment(line: str) -> str:
+        return line[0] if line and line[0] in _RST_ADORNMENT and not line.strip(line[0]) else ""
+
+    def heading(index: int) -> tuple[int, str, int]:
+        top = adornment(lines[index])
+        title_index = index + bool(top)
+        if title_index + 1 >= len(lines):
+            return 0, "", 0
+        title = lines[title_index].rstrip()
+        bottom = adornment(lines[title_index + 1].rstrip())
+        if (
+            not title
+            or title[0].isspace()
+            or title.startswith("..")
+            or not bottom
+            or len(lines[title_index + 1].rstrip()) < len(title)
+            or (top and (top != bottom or lines[index] != lines[title_index + 1].rstrip()))
+        ):
+            return 0, "", 0
+        key = (bottom, bool(top))
+        if key not in levels and len(levels) == 6:
+            return 0, "", 0
+        return title_index + 2, title, levels.setdefault(key, len(levels) + 1)
+
+    start = 0
+    while start < len(lines):
+        if not lines[start].strip():
+            start += 1
+            continue
+        end, title, level = heading(start)
+        if level:
+            yield start, end, "heading", level, title
+        else:
+            end = start + 1
+            while end < len(lines) and lines[end].strip():
+                end += 1
+            # Keep an explicitly indented body with its directive/literal introduction.
+            while end + 1 < len(lines) and (
+                not lines[end + 1].strip() or lines[end + 1][0].isspace()
+            ):
+                end += 1
+            if end < len(lines) and lines[end].strip() and lines[end][0].isspace():
+                while end < len(lines) and (not lines[end].strip() or lines[end][0].isspace()):
+                    end += 1
+            yield start, end, "reStructuredText block", 0, ""
+        start = end
+
+
 def parse_document(
-    path: str, blob_oid: str, raw: bytes, limits: Limits, chunk_budget: int
+    path: str,
+    blob_oid: str,
+    raw: bytes,
+    limits: Limits,
+    chunk_budget: int,
 ) -> Document:
     if len(raw) > limits.file_bytes:
         raise RefboundError(f"{path!r} exceeds the {limits.file_bytes}-byte file limit")
@@ -112,8 +185,11 @@ def parse_document(
     if "\x00" in source:
         raise RefboundError(f"{path!r} contains a NUL byte")
     offsets = line_offsets(raw)
-    # Inline rendering is unnecessary. Block maps retain the complete original syntax.
-    tokens = MarkdownIt("commonmark").enable("table").disable("inline").parse(source)
+    blocks = (
+        _rst_blocks(raw, offsets)
+        if path.lower().endswith((".rst", ".txt"))
+        else _markdown_blocks(source)
+    )
     headings: list[Heading] = []
     chunks: list[Chunk] = []
     stack: list[int] = []
@@ -135,29 +211,24 @@ def parse_document(
             )
         )
 
-    for index, token in enumerate(tokens):
-        # A list, table, or quote owns its nested maps. Only its outer span is emitted.
-        if token.level != 0 or token.map is None:
-            continue
-        start, end = token.map
+    for start, end, kind, level, title in blocks:
         if not 0 <= start < end < len(offsets):
-            raise RefboundError(f"{path!r} has an unsupported Markdown source map")
+            raise RefboundError(f"{path!r} has an unsupported source map")
         if offsets[end] - offsets[start] > limits.chunk_bytes:
             raise RefboundError(
-                f"{path!r}, line {start + 1}: {token.type} exceeds the "
+                f"{path!r}, line {start + 1}: {kind} exceeds the "
                 f"{limits.chunk_bytes}-byte indivisible block limit"
             )
-        if token.type == "heading_open":
+        if level:
             if pending is not None:
                 emit(*pending)
                 pending = None
-            level = int(token.tag[1:])
             while stack and headings[stack[-1]].level >= level:
                 stack.pop()
             headings.append(
                 Heading(
                     level,
-                    tokens[index + 1].content.strip(),
+                    title,
                     start + 1,
                     stack[-1] if stack else None,
                 )
@@ -167,7 +238,7 @@ def parse_document(
             continue
         if pending is not None:
             if start < pending[1]:
-                raise RefboundError(f"{path!r} has overlapping Markdown source maps")
+                raise RefboundError(f"{path!r} has overlapping source maps")
             if offsets[end] - offsets[pending[0]] <= limits.target_chunk_bytes:
                 pending = (pending[0], end)
                 continue

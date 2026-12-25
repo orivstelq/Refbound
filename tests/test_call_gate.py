@@ -102,6 +102,49 @@ def test_cli_keeps_source_private(
     assert main([*options, str(source)]) == 4
 
 
+def test_repository_audit_reports_aliases_breaks_and_skipped_files(
+    tmp_path: Path, scopes: tuple[Path, str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    db, before, after = scopes
+    root = tmp_path / "app"
+    (root / "lib").mkdir(parents=True)
+    (root / "pyproject.toml").write_text(
+        f'[project]\ndependencies = ["{_DIST}>=1"]\n[dependency-groups]\ntest = ["{_DIST}>=2"]\n'
+    )
+    (root / "a.py").write_text("import demo as lib\nlib.send(1, proxies=None)\n")
+    (root / "lib" / "b.py").write_text("from demo import send as call\ncall(*args)\n")
+    (root / "broken.py").write_text("not Python source\n")
+    (root / "symlink.py").symlink_to(root / "a.py")
+    (root / ".venv").mkdir()
+    (root / ".venv/ignored.py").write_text("from demo import send\nsend(1, proxies=None)\n")
+    options = [
+        "--db",
+        str(db),
+        "audit-repo",
+        _DIST,
+        "2",
+        str(root),
+        "--from-version",
+        "1",
+        "--import-package",
+        "demo",
+        "--json",
+    ]
+    assert main(options) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert [row["alias"] for row in report["imports"]] == ["lib", "call"]
+    assert [(row["path"], row["verdict"], row["call"]["line"]) for row in report["findings"]] == [
+        ("a.py", "breaking", 2),
+        ("lib/b.py", "unknown", 2),
+    ]
+    assert [row["path"] for row in report["skipped_files"]] == ["broken.py", "symlink.py"]
+    assert len(report["metadata"]["declarations"]) == 2
+    declaration = report["declarations"][0]
+    assert declaration["before"]["evidence"][0]["reference"]["commit"] == before
+    assert declaration["after"]["evidence"][0]["reference"]["commit"] == after
+    assert report["structural_changes"][0]["changes"][0]["label"] == "PARAMETER_REMOVED"
+
+
 def test_constructor_implicit_receiver_is_already_bound(scopes: tuple[Path, str, str]) -> None:
     path, _, _ = scopes
     source = b"from demo import Options\nOptions(name='example')\n"

@@ -190,6 +190,33 @@ def check_calls(
     new_commit: str | None = None,
     cancelled: Callable[[], bool] | None = None,
 ) -> CallReport:
+    return check_call_sites(
+        database,
+        package,
+        old,
+        new,
+        import_package,
+        scan_calls(source, import_package),
+        sha256(source).hexdigest(),
+        old_commit=old_commit,
+        new_commit=new_commit,
+        cancelled=cancelled,
+    )
+
+
+def check_call_sites(
+    database: Path,
+    package: str,
+    old: str,
+    new: str,
+    import_package: str,
+    calls: tuple[CallSite, ...],
+    source_sha256: str,
+    *,
+    old_commit: str | None = None,
+    new_commit: str | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> CallReport:
     left = exact_version(package, old)
     right = exact_version(package, new)
     if left.version_key == right.version_key:
@@ -200,7 +227,6 @@ def check_calls(
         for pin in (old_commit, new_commit)
     ):
         raise InputError("expected full lowercase Git commit IDs")
-    calls = scan_calls(source, root)
     names = sorted({call.symbol for call in calls if call.uncertainty is None})
     if len(names) > 64:
         raise InputError("call check supports at most 64 distinct direct symbols")
@@ -271,7 +297,7 @@ def check_calls(
     return CallReport(
         1,
         version,
-        sha256(source).hexdigest(),
+        source_sha256,
         *scopes,
         verdict,
         findings,

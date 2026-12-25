@@ -328,7 +328,9 @@ def query(
         ticks += 1
         return int(ticks > 5000)
 
-    with connection(path) as db, transaction(db):
+    # FTS5 and source validation do not use vec0. Avoid loading native vector
+    # code or hashing its binary for lexical-only read connections.
+    with connection(path, vectors=mode in {"dense", "hybrid"}) as db, transaction(db):
         database_version = schema_version(db)
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 8 * 1024 * 1024)
         db.set_progress_handler(sql_budget, 1000)

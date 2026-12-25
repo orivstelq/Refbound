@@ -26,6 +26,15 @@ class CallSite:
     uncertainty: str | None
 
 
+@dataclass(frozen=True, order=True)
+class PackageImport:
+    line: int
+    column: int
+    alias: str
+    target: str
+    module_level: bool
+
+
 @dataclass(eq=False)
 class _Scope:
     parent: "_Scope | None"
@@ -79,6 +88,12 @@ def _parse(source: bytes) -> tuple[ast.Module, int]:
 
 
 def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
+    return scan_source(source, import_package)[0]
+
+
+def scan_source(
+    source: bytes, import_package: str
+) -> tuple[tuple[CallSite, ...], tuple[PackageImport, ...]]:
     """Find direct calls rooted in explicit absolute imports of the requested package.
 
     Candidate imports outside the module's unconditional statement list can identify
@@ -90,6 +105,7 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
     direct = set(tree.body)
     module = _Scope(None)
     candidates: dict[str, set[str]] = {}
+    package_imports: list[PackageImport] = []
     imports: dict[str, list[tuple[str, int, int]]] = {}
     calls: list[tuple[ast.Call, tuple[str, ...], _Scope]] = []
     mutations: set[str] = set()
@@ -109,6 +125,21 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
             for item in node.names:
                 if item.name == "*":
                     dynamic_namespace = True
+                    if (
+                        isinstance(node, ast.ImportFrom)
+                        and not node.level
+                        and node.module
+                        and (node.module == package or node.module.startswith(package + "."))
+                    ):
+                        package_imports.append(
+                            PackageImport(
+                                node.lineno,
+                                node.col_offset + 1 + (bom if node.lineno == 1 else 0),
+                                "*",
+                                f"{node.module}.*",
+                                node in direct,
+                            )
+                        )
                     continue
                 alias = item.asname or item.name.split(".")[0]
                 if isinstance(node, ast.Import):
@@ -132,6 +163,16 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
                         record_import(alias, target, node)
                 if not absolute or node not in direct:
                     scope.bound.add(alias)
+                if absolute:
+                    package_imports.append(
+                        PackageImport(
+                            node.lineno,
+                            node.col_offset + 1 + (bom if node.lineno == 1 else 0),
+                            alias,
+                            item.name if isinstance(node, ast.Import) else target,
+                            node in direct,
+                        )
+                    )
         elif isinstance(node, ast.Global | ast.Nonlocal):
             # A nested writer can alter the binding observed by another scope.
             module.bound.update(node.names)
@@ -256,4 +297,6 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
         )
         if len(result) > MAX_CALLS:
             raise InputError("caller has too many candidate calls")
-    return tuple(sorted(result, key=lambda c: (c.line, c.column, c.symbol)))
+    return tuple(sorted(result, key=lambda c: (c.line, c.column, c.symbol))), tuple(
+        sorted(package_imports)
+    )

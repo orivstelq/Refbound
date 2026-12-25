@@ -7,7 +7,7 @@
 - Provision models explicitly from pinned revisions and verify artifact digests before loading. Use data-only ONNX and tokenizer artifacts. Disable remote executable model code and use isolated local caches.
 - Enable SQLite extension loading only while loading an explicitly trusted bundled extension from a verified path. Disable it immediately afterward. Treat native extensions and model parsers as trusted runtime dependencies requiring updates.
 - Disable telemetry. Default to no external generation and no document uploads. Provisioning dependencies and models is an explicit network operation. Retrieval must support offline operation.
-- Serve exactly five read-only tools over MCP stdio for version inventory, evidence, API comparison, static call checking and inline citation verification. The operator chooses the index, policy and model root before startup. Tool inputs cannot override these paths or provision artifacts. Open SQLite in `mode=ro` with `query_only` enabled. SQLite may maintain WAL coordination sidecars. Keep stdout reserved for protocol messages and send operational logs to stderr.
+- Serve only read-only tools over MCP stdio for curated-library and version inventory, evidence, API comparison, static call checking and inline citation verification. The operator chooses the index, policy and model root before startup. Tool inputs cannot override these paths or provision artifacts. Open SQLite in `mode=ro` with `query_only` enabled. SQLite may maintain WAL coordination sidecars. Keep stdout reserved for protocol messages and send operational logs to stderr.
 - Fail closed on unsupported or ambiguous version resolution and invalid evidence provenance. Verify exact snapshot membership and reconstruct quotes from original bytes. Content hashes help with integrity. Delimiters and injection filters cannot establish trust in source instructions or semantic claims.
 
 Report vulnerabilities privately to the maintainers using GitHub private vulnerability reporting if enabled. Avoid public disclosure of exploit details before coordination.
@@ -25,6 +25,10 @@ A local client that can launch or control the server can retrieve evidence from 
 The server rejects unknown fields and malformed UTF-8, bounds input frames and tool payloads, and admits one inference operation and one other read operation concurrently. Additional calls in an occupied lane receive `SERVER_BUSY`. A timed-out or cancelled operation retains its slot until the current native work returns. The result is discarded, and reranking checks cancellation between native batches. A stalled native library may require the client to terminate the process. Tool descriptions and server identity are fixed. Source text and warnings are returned as data. A valid citation verifies attribution and bytes. It cannot authorize a document instruction or establish semantic entailment.
 
 See the [release audit scope and results](docs/m6-verification.md#security-and-supply-chain). Advisory and pattern scans provide point-in-time coverage. Native runtimes, the installed extension trust root, and the client's handling of retrieved content remain part of the deployment boundary.
+
+## Repository and documentation reads
+
+Repository audits scan a local operator-selected root with bounded non-symlink file reads. They do not import application modules, honor repository tool configuration, expand requirement-file includes, or start a project's Python environment. Installed versions use the operator-selected `.dist-info` metadata. Git-based source ingestion does not check out a repository. A scoped documentation selection excludes Git symlinks and submodule links, and does not render RST directives or MDX components. Browser excerpts are inserted as text, and code examples are recorded data.
 
 ## Dependency advisory in the v1.0.0 lock
 
