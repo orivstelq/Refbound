@@ -15,7 +15,23 @@ When documentation and installed code differ, Refbound resolves each request to 
 
 ## Installation
 
-Use Python 3.12.16 and uv. The release checks target macOS arm64 and Linux x86-64. Use the locked environment for installation and later offline operations.
+Install the [v1.0.0 experimental wheel](https://github.com/orivstelq/Refbound/releases/tag/v1.0.0) with [uv](https://docs.astral.sh/uv/getting-started/installation/). You do not need a source checkout. Python 3.12.16, Git, and either macOS arm64 or Linux x86-64 are the release targets.
+
+```sh
+uv tool install --python 3.12.16 \
+  https://github.com/orivstelq/Refbound/releases/download/v1.0.0/refbound-1.0.0-py3-none-any.whl
+refbound --version
+refbound init
+refbound doctor
+```
+
+`init` creates `refbound.sqlite3` in the current directory. To keep your index elsewhere, specify `--db /path/to/index.sqlite3` before each command, or use `--config` with the [example TOML](docs/refbound.example.toml). If the shell cannot find the installed command, run `uv tool update-shell` and start a new shell.
+
+The v1.1 development branch adds `refbound demo`, a first query over original sample documentation, and `refbound provision-model generator --plan`, which previews size and hardware guidance without downloading. The demo needs neither models nor an API key.
+
+### Source checkout
+
+For the checkout-only probes below, use the locked development environment.
 
 ```sh
 git clone https://github.com/orivstelq/Refbound.git

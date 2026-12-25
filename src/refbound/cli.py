@@ -30,7 +30,7 @@ from refbound.embeddings import REPRESENTATION, ModelSettings, embedding_runtime
 from refbound.generator import GeneratorSettings
 from refbound.inputs import InputError, Limits, RefboundError
 from refbound.materialize import materialize
-from refbound.model_artifacts import MODELS, provision
+from refbound.model_artifacts import MODELS, model_plan, provision
 from refbound.policy import DEFAULT_POLICY
 from refbound.ranking import RetrievalSettings, symbol_score
 from refbound.reranker import RerankSettings, reranking_runtime
@@ -173,6 +173,7 @@ def _parser() -> argparse.ArgumentParser:
         "--db", type=Path, help="SQLite file (overrides config; default refbound.sqlite3)"
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("demo", help="run a verified offline first query without models")
     init = commands.add_parser("init", help="initialize or migrate a database")
     init.add_argument("--api", action="store_true", help="enable static API storage")
     index = commands.add_parser("ingest", help="publish a committed local Git snapshot")
@@ -187,6 +188,7 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("mcp", help="serve read-only evidence and API tools over stdio")
     models = commands.add_parser("provision-model", help="download and verify a pinned local model")
     models.add_argument("kind", nargs="?", choices=tuple(MODELS), default="embedding")
+    models.add_argument("--plan", action="store_true", help="report resource needs without writes")
     vectors = commands.add_parser(
         "build-vectors", help="activate vectors for one exact indexed version"
     )
@@ -374,6 +376,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             if result["database"]["status"] != "ready":
                 exit_code = 1
+        elif args.command == "demo":
+            from refbound.demo import first_query
+
+            result = first_query()
         elif args.command == "init":
             mode = initialize(db_path, api=args.api)
             with connection(db_path) as db:
@@ -391,11 +397,10 @@ def main(argv: list[str] | None = None) -> int:
             result = asdict(binding)
         elif args.command == "provision-model":
             manifest = MODELS[args.kind]
-            provision(manifest, settings.model.root.resolve() / args.kind)
-            result = {
-                "artifact_revision": manifest.revision,
-                "files": len(manifest.files),
-            }
+            result = model_plan(args.kind)
+            if not args.plan:
+                print(json.dumps(result, indent=2), file=sys.stderr, flush=True)
+                provision(manifest, settings.model.root.resolve() / args.kind)
             if args.kind == "embedding":
                 result["representation_fingerprint"] = REPRESENTATION.fingerprint()
             else:
