@@ -193,7 +193,7 @@ Immutable Git source enters one SQLite store. FTS5, sqlite-vec and exact symbols
 
 ## Reproducible results
 
-The original M6 checks used HTTPX 0.27.2 and 0.28.1 plus synthetic cases. The 42 structural comparisons matched their assistant-authored expectations, and all 101 returned API citations verified. See [M6 measurements](docs/m6-verification.md) and the [v1.1 held-out evaluation freeze](docs/evaluation-v1.1-freeze.md) for the separate registry-wide evaluation.
+The original M6 checks used HTTPX 0.27.2 and 0.28.1 plus synthetic cases. The 42 structural comparisons matched their assistant-authored expectations, and all 101 returned API citations verified. See [M6 measurements](docs/m6-verification.md) and the [v1.1 evaluation results](docs/evaluation-v1.1-results.md), including the gates that blocked stable publication.
 
 ## Security and limitations
 
