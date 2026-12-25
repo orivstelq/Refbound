@@ -1,9 +1,8 @@
-"""Materialize and measure the source-first v1.1-eval-1 release set."""
+"""Materialize v1.1-eval-1 and replay its exposed inputs for development."""
 
 import argparse
 import csv
 import json
-import math
 import platform
 import resource
 import sqlite3
@@ -15,6 +14,15 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
+from evaluation_metrics import (
+    DatasetItem,
+    SnapshotIdentity,
+    SourceSpan,
+    check_isolation,
+    demo_spans,
+)
+from evaluation_metrics import rank_metrics as score_anchors
+
 from refbound.answer import ask_index
 from refbound.api_compare import compare
 from refbound.application import verify_index
@@ -25,7 +33,7 @@ from refbound.generator import GeneratorSettings
 from refbound.git_source import read_snapshot
 from refbound.inputs import Limits, RefboundError
 from refbound.materialize import materialize
-from refbound.policy import DEFAULT_POLICY, load_policy, retrieval_fingerprint
+from refbound.policy import DEFAULT_POLICY, MINILM_ANSWER_POLICY, load_policy, retrieval_fingerprint
 from refbound.ranking import RetrievalSettings
 from refbound.registry import LIBRARIES, Library, Release
 from refbound.reranker import RerankSettings, reranker_fingerprint, reranking_runtime
@@ -38,6 +46,7 @@ RANKER = RerankSettings(profile="minilm-v1")
 GENERATOR = GeneratorSettings(model="smollm2-1.7b-q4")
 RETRIEVAL = RetrievalSettings()
 POLICY = DEFAULT_POLICY.with_name("minilm-v1.json")
+REPOSITORIES = {library.package: library.repository for library in LIBRARIES}
 MODES: tuple[tuple[str, Mode, bool], ...] = (
     ("bm25", "bm25", False),
     ("bm25-scoped", "bm25-scoped", False),
@@ -156,36 +165,76 @@ def dump(value: object) -> str:
 
 
 def rank_metrics(results: Iterable[Iterable[dict[str, Any]]], case: dict[str, Any]) -> Any:
-    """Each frozen question has a single binary anchor; only its first hit earns credit."""
+    """Use canonical package/version and the exact repository, commit and file scope."""
     target = case["anchor"]
     if target is None:
         return None
-    for rank, refs in enumerate(results, 1):
-        for ref in refs:
-            if (
-                ref["commit"] == case["commit"]
-                and ref["package"] == case["package"]
-                and ref["version"] == case["version"]
-                and ref["source_path"] == target["path"]
-                and ref["source_sha256"] == target["sha256"]
-                and ref["start_byte"] <= target["start_byte"]
-                and ref["end_byte"] >= target["end_byte"]
-            ):
-                return [int(rank <= 5), 1 / rank, 1 / math.log2(rank + 1)]
-    return [0, 0, 0]
+    if target["commit"] != case["commit"]:
+        raise ValueError(f"{case['id']}: anchor and requested snapshot disagree")
+    scope = snapshot_identity(case["package"], case["version"], case["commit"])
+    return score_anchors(
+        results,
+        [
+            SourceSpan(
+                scope, target["path"], target["sha256"], target["start_byte"], target["end_byte"]
+            )
+        ],
+    )
+
+
+def snapshot_identity(package: str, version: str, commit: str) -> SnapshotIdentity:
+    return SnapshotIdentity(package, version, REPOSITORIES[package], commit)
+
+
+def dataset_items(manifest: dict[str, Any]) -> Iterable[DatasetItem]:
+    for case in manifest["cases"]:
+        anchor = case.get("anchor")
+        spans: tuple[SourceSpan, ...] = ()
+        if anchor is not None:
+            if anchor["commit"] != case["commit"]:
+                raise ValueError(f"{case['id']}: anchor and requested snapshot disagree")
+            spans = (
+                SourceSpan(
+                    snapshot_identity(case["package"], case["version"], case["commit"]),
+                    anchor["path"],
+                    anchor["sha256"],
+                    anchor["start_byte"],
+                    anchor["end_byte"],
+                ),
+            )
+        yield DatasetItem(
+            case["id"], case["package"], case["group"], case["question"], spans, case["version"]
+        )
+
+
+def audit_isolation(manifest: dict[str, Any], exposures: Iterable[Path]) -> None:
+    site = HERE.parent / "site"
+    browser = json.loads((site / "corpus.json").read_text(encoding="utf-8"))
+    recordings = json.loads((site / "recordings.json").read_text(encoding="utf-8"))
+    recorded_queries = (
+        DatasetItem(f"demo-{i}", "httpx", f"demo-{i}", question)
+        for i, question in enumerate(recordings["questions"], 1)
+    )
+    exposed = [
+        item
+        for path in exposures
+        for item in dataset_items(json.loads(path.read_text(encoding="utf-8")))
+    ]
+    check_isolation(dataset_items(manifest), [*recorded_queries, *exposed], demo_spans(browser))
 
 
 def replay(
     db: Path, sources: Iterable[Any], package: str, version: str, commit: str | None
 ) -> dict[str, int]:
     total = wrong_scope = failures = 0
+    expected = snapshot_identity(package, version, commit) if commit is not None else None
     for source in sources:
         total += 1
         ref = source.reference
         if ref is None:
             failures += 1
             continue
-        wrong_scope += (ref.package, ref.version, ref.commit) != (package, version, commit)
+        wrong_scope += expected is None or not expected.matches(asdict(ref))
         try:
             failures += (
                 verify_index(db, package, version, ref, source.quote)["citation_status"]
@@ -218,18 +267,16 @@ def score_ranking(
 def scope_ok(scope: Any, case: dict[str, Any]) -> bool:
     if case["commit"] is None:
         return scope is None
-    return scope is not None and (scope.package, scope.version, scope.commit) == (
-        case["package"],
-        case["version"],
-        case["commit"],
-    )
+    return scope is not None and snapshot_identity(
+        case["package"], case["version"], case["commit"]
+    ).matches(asdict(scope))
 
 
 def structural(db: Path, case: dict[str, Any]) -> dict[str, Any]:
     package, symbol = case["package"], case["symbol"]
     old, new = case["old"], case["new"]
     compared = compare(db, package, old, new, symbol)
-    changes = [(change.label, change.impact) for change in compared.changes]
+    changes = sorted({(change.label, change.impact) for change in compared.changes})
     source = f"import {package}\n{case['call']}\n".encode()
     called = check_calls(db, package, old, new, package, source)
     findings = [
@@ -258,11 +305,21 @@ def structural(db: Path, case: dict[str, Any]) -> dict[str, Any]:
         "changes_correct": changes == [(case["label"], case["impact"])],
         "call_correct": findings == [(symbol, 2, before, after, verdict)],
         "endpoint_status": [compared.before.status, compared.after.status],
+        "scope_ok": all(
+            scope_ok(
+                endpoint.scope,
+                {"package": package, "version": version, "commit": case[key]["commit"]},
+            )
+            for endpoint, version, key in (
+                (compared.before, old, "old_anchor"),
+                (compared.after, new, "new_anchor"),
+            )
+        ),
         "replay": citations,
     }
 
 
-def run(manifest: dict[str, Any], work: Path, index_dir: Path) -> None:
+def run(manifest: dict[str, Any], work: Path, index_dir: Path, policy: Path) -> None:
     work.mkdir(parents=True, exist_ok=True)
     with (
         (work / "predictions.jsonl").open("x", encoding="utf-8") as log,
@@ -276,6 +333,9 @@ def run(manifest: dict[str, Any], work: Path, index_dir: Path) -> None:
         emit(
             {
                 "kind": "environment",
+                "split": "development",
+                "scorer": "canonical-scope-v1",
+                "policy": load_policy(policy).fingerprint(),
                 "platform": platform.platform(),
                 "sqlite": sqlite3.sqlite_version,
             }
@@ -313,7 +373,7 @@ def run(manifest: dict[str, Any], work: Path, index_dir: Path) -> None:
             for case in cases:
                 for variant, mode, symbols in MODES:
                     trust = (
-                        TrustRun(ranker.score, RANKER, POLICY, True)
+                        TrustRun(ranker.score, RANKER, policy, True)
                         if variant == "reranked"
                         else None
                     )
@@ -341,6 +401,10 @@ def run(manifest: dict[str, Any], work: Path, index_dir: Path) -> None:
                         {
                             **common,
                             "kind": variant,
+                            "references": [
+                                [asdict(c.reference) for c in item.occurrences if c.reference]
+                                for item in source
+                            ],
                             **score_ranking(db, case, source, selected=bool(trust)),
                         }
                     )
@@ -368,7 +432,7 @@ def run(manifest: dict[str, Any], work: Path, index_dir: Path) -> None:
                     MODEL,
                     RETRIEVAL,
                     RANKER,
-                    POLICY,
+                    policy,
                     GENERATOR,
                 )
                 elapsed = monotonic() - start
@@ -474,6 +538,20 @@ def main() -> None:
     parser.add_argument("--work", type=Path)
     parser.add_argument("--indexes", type=Path)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument(
+        "--development", action="store_true", help="Run exposed cases as development"
+    )
+    parser.add_argument(
+        "--previous-policy", action="store_true", help="Use historical evidence policy"
+    )
+    parser.add_argument("--check-isolation", action="store_true", help="Preflight; do not infer")
+    parser.add_argument(
+        "--exposed-manifest",
+        type=Path,
+        action="append",
+        default=[],
+        help="Prior normalized evaluation or development manifest; repeat for each exposure set",
+    )
     args = parser.parse_args()
     if args.manifest is None:
         manifest = freeze(args.corpus)
@@ -481,15 +559,31 @@ def main() -> None:
     else:
         text = args.manifest.read_text(encoding="utf-8")
         manifest = json.loads(text)
+    if args.check_isolation:
+        if args.work is not None:
+            parser.error("--check-isolation does not run inference")
+        try:
+            audit_isolation(manifest, args.exposed_manifest)
+        except ValueError as error:
+            parser.error(str(error))
+        print("No automatic isolation conflicts; related topic groups still require source review.")
+        return
     if args.work is None:
         print(text, end="")
         return
     if args.expect != sha256(text.encode("utf-8")).hexdigest():
         parser.error("evaluation requires the pre-inference manifest digest")
+    if not args.development:
+        parser.error("v1.1-eval-1 is exposed; use --development with a new output directory")
     if args.baseline is not None:
         baseline(manifest, args.corpus, args.work, args.baseline)
     elif args.indexes is not None:
-        run(manifest, args.work, args.indexes)
+        run(
+            manifest,
+            args.work,
+            args.indexes,
+            POLICY if args.previous_policy else MINILM_ANSWER_POLICY,
+        )
     else:
         parser.error("provide curated --indexes or a v1.0.0 --baseline binary")
 

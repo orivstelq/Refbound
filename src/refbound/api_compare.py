@@ -1,8 +1,10 @@
 """Exact-version structural API comparisons independent of model inference."""
 
+import ast
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
+from textwrap import dedent
 
 import griffe
 
@@ -62,6 +64,29 @@ class Comparison:
     after: Endpoint
     changes: tuple[Change, ...]
     diagnostics: tuple[Diagnostic, ...] = ()
+
+
+def known_noncallable(endpoint: Endpoint) -> bool:
+    """Prove a literal assignment from cited source, not an annotation or inferred value."""
+    symbol = endpoint.symbol
+    if (
+        endpoint.status != "PRESENT"
+        or symbol is None
+        or symbol.kind != "attribute"
+        or symbol.concerns
+        or any(issue.code == "DYNAMIC_NAMESPACE" for issue in endpoint.issues)
+    ):
+        return False
+    for citation in endpoint.evidence:
+        if citation.reference.role == "definition":
+            try:
+                (statement,) = ast.parse(dedent(citation.quote)).body
+            except (ValueError, SyntaxError, RecursionError):
+                return False
+            return isinstance(statement, ast.Assign | ast.AnnAssign) and isinstance(
+                statement.value, ast.Constant | ast.Dict | ast.List | ast.Set | ast.Tuple
+            )
+    return False
 
 
 def _in_scope(name: str, prefix: str) -> bool:
@@ -354,14 +379,22 @@ def structural_changes(name: str, before: Endpoint, after: Endpoint) -> tuple[Ch
     assert a is not None and b is not None
     changes = []
     if a.kind != b.kind:
+        lost_callability = (
+            a.kind in {"class", "function", "method", "constructor"}
+            and a.parameters is not None
+            and not a.concerns
+            and known_noncallable(after)
+        )
         changes.append(
             Change(
                 "SYMBOL_KIND_CHANGED",
-                "POTENTIALLY_BREAKING",
+                "BREAKING" if lost_callability else "POTENTIALLY_BREAKING",
                 name,
                 a.kind,
                 b.kind,
-                "the public declaration has a different structural kind",
+                "a callable declaration was replaced by a noncallable literal"
+                if lost_callability
+                else "the public declaration has a different structural kind",
             )
         )
     elif a.kind in {"class", "function", "method", "constructor"}:

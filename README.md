@@ -112,7 +112,7 @@ uv run --locked --offline python -c \
 
 Replay checks the version and original quote. Read the passage to judge whether it supports the generated claim. [Index your own snapshot, configure limits and interpret JSON](docs/ask.md)
 
-For questions about deprecated or removed options, [enable the experimental MiniLM v3 policy](docs/ask.md#use-your-own-snapshot). It checks release order before selecting a notice. Earlier policies can return a stale deprecation entry from the same snapshot.
+For questions about deprecated or removed options, quote the exact identifier in backticks. The [MiniLM answer policy](docs/ask.md#use-your-own-snapshot) checks release order before selecting a notice.
 
 ## Exact-version evidence query
 

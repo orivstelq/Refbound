@@ -31,7 +31,7 @@ from refbound.generator import GeneratorSettings
 from refbound.inputs import InputError, Limits, RefboundError
 from refbound.materialize import materialize
 from refbound.model_artifacts import MODELS, model_plan, provision
-from refbound.policy import DEFAULT_POLICY
+from refbound.policy import DEFAULT_POLICY, MINILM_ANSWER_POLICY
 from refbound.ranking import RetrievalSettings, symbol_score
 from refbound.registry import add_snapshot, catalogue, get_release
 from refbound.reranker import RerankSettings, reranking_runtime
@@ -142,7 +142,11 @@ def _settings(args: argparse.Namespace) -> Settings:
             retrieval = RetrievalSettings(**retrieval_options)
             reranker = RerankSettings(**rerank_options)
             if "policy" not in evidence:
-                policy = DEFAULT_POLICY.with_name(f"{reranker.profile}.json")
+                policy = (
+                    MINILM_ANSWER_POLICY
+                    if reranker.profile == "minilm-v1"
+                    else DEFAULT_POLICY.with_name(f"{reranker.profile}.json")
+                )
             api = ApiLimits(**api_options)
         except TypeError as error:
             raise InputError(f"invalid configuration setting: {error}") from error

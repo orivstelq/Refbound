@@ -24,6 +24,7 @@ class CallSite:
     positional: int
     keywords: tuple[str, ...]
     uncertainty: str | None
+    receiver: str | None = None  # Inline construction only, e.g. Client().send()
 
 
 @dataclass(frozen=True, order=True)
@@ -97,8 +98,9 @@ def scan_source(
     """Find direct calls rooted in explicit absolute imports of the requested package.
 
     Candidate imports outside the module's unconditional statement list can identify
-    a possible symbol but cannot prove a binding. Instance calls and computed targets
-    are outside the scan. Argument expressions are never evaluated or retained.
+    a possible symbol but cannot prove a binding. For immediate instance access,
+    record the factory's import path for independent static verification.
+    Argument expressions are never evaluated or retained.
     """
     package = import_name(import_package)
     tree, bom = _parse(source)
@@ -107,7 +109,7 @@ def scan_source(
     candidates: dict[str, set[str]] = {}
     package_imports: list[PackageImport] = []
     imports: dict[str, list[tuple[str, int, int]]] = {}
-    calls: list[tuple[ast.Call, tuple[str, ...], _Scope]] = []
+    calls: list[tuple[ast.Call, tuple[str, ...], _Scope, str | None]] = []
     mutations: set[str] = set()
     alias_edges: dict[str, set[str]] = {}
     dynamic_namespace = False
@@ -203,8 +205,14 @@ def scan_source(
                 mutations.add(target_path[0])
         elif isinstance(node, ast.Call):
             path = _dotted(node.func)
+            member = None
+            if not path and isinstance(node.func, ast.Attribute | ast.Call):
+                base = node.func.value if isinstance(node.func, ast.Attribute) else node.func
+                if isinstance(base, ast.Call):
+                    path = _dotted(base.func)
+                    member = node.func.attr if isinstance(node.func, ast.Attribute) else "__call__"
             if path:
-                calls.append((node, path, scope))
+                calls.append((node, path, scope, member))
                 if "__dict__" in path and path[-1] in {
                     "update",
                     "clear",
@@ -250,7 +258,7 @@ def scan_source(
             related.add(name)
             pending.append(name)
     dynamic_namespace = dynamic_namespace or bool(related & mutations)
-    for node, path, scope in calls:
+    for node, path, scope, member in calls:
         root = path[0]
         if root not in candidates:
             continue
@@ -259,6 +267,9 @@ def scan_source(
         reason: str | None = None
         if len(possibilities) > 1:
             symbol, reason = package, "ambiguous-import"
+        receiver = symbol if member is not None else None
+        if member is not None and reason is None:
+            symbol = f"{symbol}.{member}"
         if symbol != package and not symbol.startswith(package + "."):
             continue
         try:
@@ -268,7 +279,9 @@ def scan_source(
         bindings = imports.get(root, [])
         if len(bindings) != 1 or (node.lineno, node.col_offset) <= bindings[0][1:]:
             reason = reason or "unconfirmed-import"
-        private_name = any(part.startswith("__") and not part.endswith("__") for part in path)
+        private_name = any(
+            part.startswith("__") and not part.endswith("__") for part in (*path, member or "")
+        )
         cursor: _Scope | None = scope
         while cursor is not None:
             if cursor.class_scope and private_name:
@@ -293,6 +306,7 @@ def scan_source(
                 len(node.args),
                 named,
                 reason,
+                receiver,
             )
         )
         if len(result) > MAX_CALLS:

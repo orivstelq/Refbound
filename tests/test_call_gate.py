@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_m1_store import commit
@@ -162,3 +163,69 @@ def test_constructor_with_mangled_parameter_is_uncertain(
     source = b"from demo import Named\nNamed(" + keyword + b"=42)\n"
     report = check_calls(path, _DIST, "1", "2", "demo", source)
     assert report.verdict == "inconclusive" and report.findings[0].after == "unknown"
+
+
+def test_method_binding_matches_python_and_preserves_dynamic_uncertainty(tmp_path: Path) -> None:
+    # Execute only this original, trusted test fixture to independently
+    # compare AST-derived binding with Python's descriptor and call behavior.
+    old = """\
+class Broker:
+    def send(self, batch=1, /, *, buffer=2, **extra): pass
+    @classmethod
+    def open(cls, address, /, *, retry=2): pass
+    @staticmethod
+    def join(*parts): pass
+    def __call__(self, topic, /): pass
+
+class Factory:
+    def __new__(cls): return Broker()
+    def send(self): pass
+
+def lookup(key): pass
+"""
+    new = old.replace("buffer=2, **extra", "size=2").replace("retry=2", "retry")
+    new = new.replace("def lookup(key): pass", "lookup = 0")
+    repo, module, db = _repo(tmp_path, b"from .broker import Broker, Factory, lookup\n")
+    for version, declarations in (("1", old), ("2", new)):
+        (module / "broker.py").write_text(declarations)
+        oid = commit(repo, version)
+        _bind(db, repo, oid, version)
+        _build(db, repo, version)
+
+    calls = {
+        "B.send(receiver, buffer=7)": "breaking",
+        "B.send(buffer=7)": "baseline-rejects",
+        "B().send(1, buffer=2)": "breaking",
+        "B.open('a')": "breaking",
+        "B().open('a', retry=2)": "binds-both",
+        "B.join(1, 2)": "binds-both",
+        "B().join(1, 2)": "binds-both",
+        "B()('topic')": "binds-both",
+        "demo.broker.Broker.send(receiver, size=1)": "binds-both",
+        "demo.lookup(0)": "breaking",
+        "demo.Factory().send()": "unknown",
+        "B.send(receiver, **options)": "unknown",
+    }
+    oracle = []
+    for declarations in (old, new):
+        namespace: dict[str, object] = {}
+        exec(declarations, namespace)
+        demo = SimpleNamespace(**namespace)
+        demo.broker = demo
+        oracle.append({"B": demo.Broker, "demo": demo, "receiver": object()})
+    for expression, expected in calls.items():
+        source = f"import demo.broker\nfrom demo import Broker as B\n{expression}\n".encode()
+        report = check_calls(db, _DIST, "1", "2", "demo", source)
+        finding = report.findings[-1]
+        assert finding.verdict == expected, expression
+        if expected == "unknown":
+            continue
+        actual = []
+        for globals_ in oracle:
+            try:
+                eval(expression, globals_)
+            except TypeError:
+                actual.append("rejects")
+            else:
+                actual.append("binds")
+        assert (finding.before, finding.after) == tuple(actual), expression

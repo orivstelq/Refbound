@@ -21,6 +21,7 @@ from refbound.grounding import (
     missing_rationale,
 )
 from refbound.inputs import InputError, RefboundError
+from refbound.propositions import Stance, explicit_proposition
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings, reranking_runtime
 from refbound.resolution import Diagnostic, resolve_version
@@ -44,6 +45,7 @@ class Answer:
     policy_fingerprint: str | None = None
     generator: str | None = None
     response_schema_version: int = 1
+    facet_outcomes: dict[str, Stance] = field(default_factory=dict)
 
     def failure(self, verdict: str, code: str, message: str) -> "Answer":
         return replace(self, verdict=verdict, diagnostics=(Diagnostic(code, message[:500]),))
@@ -54,6 +56,13 @@ def parse_claims(raw: str, data: GenerationInput) -> tuple[Claim, ...]:
     if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_OUTPUT_BYTES:
         raise ValueError("invalid response size")
     value = decode_json(raw)
+    if (
+        isinstance(value, dict)
+        and value.keys() == {"claims", "abstain"}
+        and value["claims"] == []
+        and value["abstain"] is True
+    ):
+        return ()
     if not isinstance(value, dict) or value.keys() != {"claims"}:
         raise ValueError("expected claims object")
     rows = value["claims"]
@@ -185,6 +194,14 @@ def ask_index(
     except (RefboundError, OSError, sqlite3.Error, UnicodeError) as error:
         return answer.failure("RETRIEVAL_UNAVAILABLE", "PROVENANCE_INVALID", str(error))
     answers = lifecycle_answers(signals.supported_facets, sources)
+    outcomes: dict[str, Stance] = {}
+    for facet in signals.supported_facets:
+        proposition, conflict = explicit_proposition(facet, sources)
+        if proposition:
+            answers[facet] = Claim(proposition.text, proposition.source_id)
+            outcomes[facet] = proposition.stance
+        elif conflict:
+            answers[facet] = None
     remaining = tuple(
         f
         for f in signals.supported_facets
@@ -238,6 +255,7 @@ def ask_index(
         claims=claims,
         citations={claim.citation_id: sources[claim.citation_id] for claim in claims},
         unsupported=unsupported,
+        facet_outcomes=outcomes,
     )
 
 

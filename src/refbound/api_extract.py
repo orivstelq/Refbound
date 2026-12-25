@@ -469,8 +469,8 @@ class Inventory:
                 if explicit is None:
                     self.issue(public_name, "UNRESOLVED_WILDCARD")
                 continue
-            constructor = obj.is_class and name in {"__init__", "__new__"}
-            if not constructor and (
+            callable_protocol = obj.is_class and name in {"__init__", "__new__", "__call__"}
+            if not callable_protocol and (
                 (
                     explicit is not None
                     and name not in explicit

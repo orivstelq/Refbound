@@ -35,12 +35,7 @@ refbound --config ask.toml ask lantern 'What is the default request timeout?' --
 
 Repeat ingestion and vector building for each additional version. `doctor` checks the selected model directories and policy. An API snapshot diagnostic concerns static comparison only. Missing vector coverage or incompatible models prevent answering. Refbound never switches versions, retrieval profiles or model providers automatically.
 
-For lifecycle questions, opt in to [MiniLM v3](evidence-checks.md) by adding this section to the TOML above. Replace the checkout path with your own. Keep the `minilm-v1` reranker profile and the existing index. If you copied an earlier v3 policy, use the current file with `lifecycle-v7` rules. Without this override, the older policy can select a historical deprecation even when a later entry records removal.
-
-```toml
-[evidence]
-policy = "/absolute/path/to/refbound/src/refbound/policies/minilm-v3.json"
-```
+The `minilm-v1` profile selects the answer policy above unless you set `[evidence].policy` explicitly. The policy uses the same numerical thresholds as the earlier MiniLM policy. It adds scoped lifecycle checks and direct handling of supported affirmative and negative propositions. An explicit removed argument can refute a question about how to pass it. A missing mention does not establish removal or lack of support.
 
 ## Output and replay
 
@@ -56,6 +51,7 @@ With `--json`, stdout contains one object with `response_schema_version` 1. Chec
 | `claims` | Ordered list of objects with nonempty `text` and a single response-local `citation_id`, such as `S1`. Text can include line breaks in a Python example. This list is the answer. |
 | `citations` | Map from cited IDs to complete Markdown occurrence objects, including the verbatim `quote` and typed `reference`. IDs have no meaning outside this answer. |
 | `unsupported` | Parts of the question that failed retrieval or answer checks. Empty when all passed or support was never assessed. |
+| `facet_outcomes` | Exact question facets classified by the direct answer path as `affirmative`, `negative` or `refutation`. Facets selected through other answer checks have no entry here. |
 | `representation_fingerprint`, `reranker_fingerprint`, `policy_fingerprint` | Retrieval provenance, nullable when that step did not run. |
 | `generator` | Configured model name for a generation attempt, otherwise null. |
 
@@ -74,7 +70,7 @@ Invalid arguments or configuration exit 2 with a diagnostic on stderr. Without `
 
 The hybrid path restricts ranking to the resolved snapshot. The reranker and policy choose at most eight passages, one verified occurrence per accepted chunk. The answer path replays the exact reranked reference against the requested binding. Diagnostic candidates and retrieval-only rankings have no route to the generator.
 
-For explicit status questions, quote the exact identifier in backticks. MiniLM v3 checks ordinary questions such as “Is the deprecated `proxies` argument still usable?” and explicit alternatives before choosing passages. It orders applicable notices from the same history by release. It skips future and unreleased sections, including descriptive headings such as “Breaking changes in 6.0” when asking about version 5. An applicable entry below the score floor can block stale advice but cannot supply an answer. Deprecation alone establishes neither continued support nor removal.
+For explicit status questions, quote the exact identifier in backticks. The lifecycle check evaluates questions such as “Is the deprecated `proxies` argument still usable?” and explicit alternatives before choosing passages. It orders applicable notices from the same history by release. It skips future and unreleased sections, including descriptive headings such as “Breaking changes in 6.0” when asking about version 5. An applicable entry below the score floor can block stale advice but cannot supply an answer. Deprecation alone establishes neither continued support nor removal. Ordinary direct proposition checks require matching subject, predicate and arguments; contradictory statements about the same proposition block that facet. Complex paraphrases may still abstain.
 
 The status check reads visible Markdown text, keeping inline code and link labels. It checks follow-up paragraphs, labeled list items and nested restrictions within the verified passage. A recognized exception travels with its statement. An unclear qualification can prevent an answer. The citation retains the original formatting and source span.
 
@@ -106,9 +102,9 @@ When a single verified sentence independently answers a rationale question and a
 
 Only the remaining supported questions and verified passages go to the worker. Refbound checks each proposal against its own citation. It looks for a short statement covering the question terms and identifiers together, or an example introduced by the requested action. A unique responsive excerpt can replace an invented paraphrase or an incorrect example. Ordinary prose is taken from the source with whitespace normalized and list markers removed. If the check cannot select an excerpt, `UNSUPPORTED_ANSWER` identifies the reduced coverage. An invalid worker response still fails the entire request.
 
-The fixed ONNX worker receives its prompt on stdin. User data is JSON-encoded with role markers escaped. The prompt is limited to 24 KiB and 2,048 input tokens. The default timeout covers startup, artifact verification and inference. Choose 1 to 180 seconds and 1 to 384 new tokens. The parent terminates the worker on timeout. A budget overrun fails the request without truncating an answer.
+The fixed ONNX worker receives its prompt on stdin. User data is JSON-encoded with role markers escaped. The prompt is limited to 24 KiB. The prompt and reserved output must fit the 2,048-token local cache budget. The default timeout covers startup, artifact verification and inference. Choose 1 to 180 seconds and 1 to 384 new tokens. The parent terminates the worker on timeout. A budget overrun fails the request without truncating an answer.
 
-For prose the model completes a JSON prefix. Refbound accepts only a `claims` array with one to eight entries, each containing exactly `text` and `citation_id`. Each sentence must be printable, at most 500 characters and pass the existing content warning checks.
+For prose the model completes a JSON prefix. Decoding stops as soon as a complete object occurs at a token boundary. Refbound accepts a `claims` array with one to eight entries, each containing exactly `text` and `citation_id`, or `{"claims":[],"abstain":true}`. Claim text must be printable, at most 500 characters and pass the existing content warning checks.
 
 For a single supported procedure beginning with “How do”, “How can” or “How to”, the same worker can select an example. This requires one accepted passage ending in a Python code block and up to eight short fenced Python examples. Refbound pairs each block with its introductory text and orders the choices by shared words with the question. The decoder scores only the permitted single-token numbers. The worker returns one `citation_id` and one integer `example` in the claims array. The parent validates both, then checks the action and subject against the introduction. A block of separately labeled alternatives can supply a single matching line. Refbound normalizes CRLF to LF and trims trailing whitespace. The 500-character limit and content checks still apply. The original citation preserves every byte.
 
@@ -118,7 +114,7 @@ Both worker formats are limited to 8 KiB. Extra fields, duplicate keys, unknown 
 
 ## Retrieval profile and runtime verification
 
-The default `m3-v1` profile still requires the pinned Xenova conversion. Its downloader is disabled because the separate license and redistribution terms for those exact artifacts remain unresolved. No authorized files were available in the checkout. The opt-in `minilm-v1` profile uses the [upstream ONNX export](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a/onnx) in a different directory. It retains the evidence rules and numerical thresholds as a development trial. The [new policy](../src/refbound/policies/minilm-v1.json) records the five development cases below, with a digest of the two documents, logging passage and cases in the probe. There was no threshold refit or independent validation. A profile and policy mismatch fails closed. The [original policy](../src/refbound/policies/m3-v1.json), labels and split remain unchanged.
+The default `m3-v1` profile still requires the pinned Xenova conversion. Its downloader is disabled because the separate license and redistribution terms for those exact artifacts remain unresolved. No authorized files were available in the checkout. The opt-in `minilm-v1` profile uses the [upstream ONNX export](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a/onnx) in a different directory. The [answer policy](../src/refbound/policies/minilm-v1-answers.json) reuses the numerical thresholds and calibration metadata of [the earlier policy](../src/refbound/policies/minilm-v1.json). There was no threshold refit or independent validation. A profile and policy mismatch fails closed. The [original policy](../src/refbound/policies/m3-v1.json), labels and split remain unchanged.
 
 The [artifact manifest](../src/refbound/model_artifacts.py) pins repositories, revisions, sizes and SHA-256 digests. Context7 library resolution returned HTTP 429 for ONNX Runtime, FastEmbed and Tokenizers. The fallback checks used the [ONNX Runtime Python API](https://onnxruntime.ai/docs/api/python/api_summary.html), [FastEmbed cross-encoder source](https://github.com/qdrant/fastembed/blob/main/fastembed/rerank/cross_encoder/text_cross_encoder.py), locked FastEmbed 0.9.1 and Tokenizers 0.23.3 source and signatures, and the [SmolLM2 model card](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) and [pinned tokenizer template](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct/blob/31b70e2e869a7173562077fd711b654946d38674/tokenizer_config.json). The worker implements the fixed message framing directly. It never evaluates downloaded template code.
 

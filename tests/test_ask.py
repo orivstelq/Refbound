@@ -336,6 +336,137 @@ def test_ask_needs_an_exact_pin(index: Fixture) -> None:
     assert error.value.code == 2 and not index.calls
 
 
+@pytest.mark.parametrize(
+    "package,path,heading,question,statement,stance",
+    [
+        (
+            "archive",
+            "guide.rst",
+            "Archives\n========\n\n",
+            "Does the exporter preserve permissions?",
+            "The exporter does not preserve permissions.",
+            "negative",
+        ),
+        (
+            "channels",
+            "transport.mdx",
+            "# Transport\n\n",
+            "Can a worker stream logs?",
+            "A worker cannot stream logs.",
+            "negative",
+        ),
+        (
+            "notices",
+            "changelog.md",
+            "## 4.0\n\n",
+            "How do I pass the `legacy_map` argument?",
+            "The `legacy_map` argument was removed.",
+            "refutation",
+        ),
+        (
+            "settings",
+            "guide.md",
+            "# Settings\n\n",
+            "Does the streamer preserve timestamps?",
+            "The streamer preserves timestamps.",
+            "affirmative",
+        ),
+        (
+            "queue",
+            "limits.md",
+            "# Limits\n\n",
+            "Is the idle timeout 6 seconds?",
+            "The idle timeout is 20 seconds.",
+            "negative",
+        ),
+        (
+            "viewer",
+            "recovery.rst",
+            "Recovery\n========\n\n",
+            "Can a reader open records when recovering?",
+            "A reader cannot open records when recovering.",
+            "negative",
+        ),
+    ],
+)
+def test_direct_propositions_use_pinned_sources(
+    index: Fixture,
+    tmp_path: Path,
+    package: str,
+    path: str,
+    heading: str,
+    question: str,
+    statement: str,
+    stance: str,
+) -> None:
+    from refbound.inputs import Limits
+    from refbound.store import ingest
+
+    repo = make_repo(tmp_path / package)
+    first = repo / path
+    first.write_text(heading + "This release has no documentation about that feature.\n")
+    old = commit(repo, "old")
+    first.write_text(heading + statement + "\n")
+    new = commit(repo, "new")
+    for version, oid in (("3", old), ("4", new)):
+        ingest(
+            index.config.parent / "ask.sqlite",
+            repo,
+            f"fixture/{package}",
+            oid,
+            package,
+            version,
+            Limits(),
+            sources=(path,),
+        )
+        index.run("build-vectors", package, "--version", version)
+    result = index.run("ask", package, question, "--version", "4.0", "--json")
+    assert result["verdict"] == "SUFFICIENT_EVIDENCE" and not index.calls
+    assert result["facet_outcomes"] == {question.rstrip("?"): stance}
+    assert result["claims"] == [{"text": statement, "citation_id": "S1"}]
+    citation = result["citations"]["S1"]
+    assert citation["reference"]["commit"] == new
+    path_json = tmp_path / "replay.json"
+    path_json.write_text(json.dumps(citation))
+    assert (
+        index.run("verify-citation", package, "--version", "4", str(path_json))["citation_status"]
+        == "verified"
+    )
+    index.run("verify-citation", package, "--version", "3", str(path_json), code=1)
+    assert not index.run("ask", package, question, "--version", "3", "--json")["claims"]
+
+
+def test_explicit_conflict_and_partial_evidence(index: Fixture, tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "constraints")
+    broken = repo / "mirror.md"
+    (repo / "guide.md").write_text("The worker cannot send progress notifications.\n")
+    broken.write_text("The worker can send progress notifications.\n")
+    for pin in ("6", "7"):
+        _add_snapshot(index, repo, pin)
+        broken.unlink(missing_ok=True)
+    question = "Can the worker send progress notifications? What width is my terminal?"
+    conflict = index.ask(question, "6")
+    assert conflict["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert "POLARITY_UNRESOLVED" in {note["code"] for note in conflict["diagnostics"]}
+    result = index.ask(question, "7")
+    assert result["verdict"] == "PARTIAL_EVIDENCE"
+    assert result["facet_outcomes"] == {"Can the worker send progress notifications": "negative"}
+    assert result["unsupported"] == ["What width is my terminal"]
+    assert not index.calls
+
+
+def test_generator_abstention_is_distinct_from_invalid_output(
+    index: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(answer, "generate", lambda *_: '{"claims":[],"abstain":true}')
+    result = index.ask()
+    assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert not result["claims"] and result["generator"]
+    for field in ('{"claims":[],"abstain":1}', '{"claims":[],"abstain":true} trailing'):
+        with pytest.raises(ValueError):
+            answer.parse_claims(field, GenerationInput((QUESTION,), {"S1": "A fact."}))
+
+
 @pytest.mark.parametrize("selected", [1, 2])
 def test_procedure_selects_a_verified_example_and_replays_equality_pin(
     index: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selected: int

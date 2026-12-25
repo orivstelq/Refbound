@@ -14,6 +14,7 @@ from refbound.inputs import InputError, Limits, RefboundError
 from refbound.lifecycle import status_question
 from refbound.policy import (
     LIFECYCLE_RULES,
+    PROPOSITION_RULES,
     SCOPED_RULES,
     Calibration,
     DecisionSignals,
@@ -512,10 +513,11 @@ def _trust_result(
         limit,
         scoped_sources=(
             {item.candidate_id: item.occurrences[0] for item in reranked}
-            if policy.decision_rules in (SCOPED_RULES, LIFECYCLE_RULES)
+            if policy.decision_rules in (SCOPED_RULES, LIFECYCLE_RULES, PROPOSITION_RULES)
             else None
         ),
-        resolve_lifecycle=policy.decision_rules == LIFECYCLE_RULES,
+        resolve_lifecycle=policy.decision_rules in (LIFECYCLE_RULES, PROPOSITION_RULES),
+        resolve_propositions=policy.decision_rules == PROPOSITION_RULES,
     )
     accepted_items = (item for item in reranked if item.candidate_id in decision.accepted)
     accepted = tuple(

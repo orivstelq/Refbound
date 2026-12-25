@@ -10,6 +10,7 @@ from pathlib import Path
 from refbound.inputs import RefboundError
 from refbound.lifecycle import current_status, release_context, status_question
 from refbound.polarity import _facet, scoped_polarity
+from refbound.propositions import explicit_proposition, lifecycle_intent
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings, reranker_fingerprint
 from refbound.resolution import Diagnostic
@@ -22,7 +23,10 @@ RULES = (
 )
 SCOPED_RULES = RULES + "; scoped-polarity-v1"
 LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v7"
+PROPOSITION_RULES = RULES + "; lifecycle-v7; explicit-propositions-v1"
+_KNOWN_RULES = (RULES, SCOPED_RULES, LIFECYCLE_RULES, PROPOSITION_RULES)
 DEFAULT_POLICY = Path(__file__).with_name("policies") / "m3-v1.json"
+MINILM_ANSWER_POLICY = DEFAULT_POLICY.with_name("minilm-v1-answers.json")
 
 
 def digest_json(data: object) -> str:
@@ -100,7 +104,7 @@ def load_policy(path: Path) -> Calibration:
             type(policy.policy_schema_version) is not int
             or policy.policy_schema_version != POLICY_SCHEMA
             or policy.feature_version != FEATURE_VERSION
-            or policy.decision_rules not in (RULES, SCOPED_RULES, LIFECYCLE_RULES)
+            or policy.decision_rules not in _KNOWN_RULES
             or not all(
                 isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
                 for value in (
@@ -186,6 +190,7 @@ def decide(
     *,
     scoped_sources: dict[str, Citation] | None = None,
     resolve_lifecycle: bool = False,
+    resolve_propositions: bool = False,
 ) -> Decision:
     query_truncated = embedding_truncated or any(row.relevance.query_truncated for row in rows)
     eligible = [
@@ -194,7 +199,8 @@ def decide(
         if not row.warnings and not row.relevance.passage_truncated and row.explicit_symbol_present
     ]
     excluded: set[str] = set()
-    if resolve_lifecycle and scoped_sources is not None and any(map(status_question, facets)):
+    intent = lifecycle_intent if resolve_propositions else status_question
+    if resolve_lifecycle and scoped_sources is not None and any(map(intent, facets)):
         # Keep undated notices in the eligible history for conflict checks,
         # but never let them set the margin or supply evidence.
         excluded = {
@@ -210,20 +216,35 @@ def decide(
         for row in eligible
         if row.candidate_id not in excluded and row.relevance.score >= thresholds.score
     ]
+    proposition_conflicts: set[int] = set()
+    verified_propositions: set[int] = set()
     if scoped_sources is not None:
-        passing = scoped_polarity(passing, facets, scoped_sources)
-        if resolve_lifecycle:
+        if not resolve_propositions:
+            passing = scoped_polarity(passing, facets, scoped_sources)
+        if resolve_lifecycle or resolve_propositions:
             # Decide applicability before the first covering row wins. A newer
             # notice below the score floor can veto stale advice, never qualify.
             history = {r.candidate_id: scoped_sources[r.candidate_id] for r in eligible}
             for index, facet in enumerate(facets):
-                if status := status_question(facet):
+                if resolve_propositions:
+                    proposition, conflict = explicit_proposition(facet, history)
+                    if not (proposition or conflict or lifecycle_intent(facet)):
+                        continue
+                    if conflict:
+                        proposition_conflicts.add(index)
+                    if proposition:
+                        verified_propositions.add(index)
+                    selected = proposition.source_id if proposition else None
+                else:
+                    status = status_question(facet)
+                    if status is None:
+                        continue
                     match = current_status(status, history)
                     selected = match[0] if match else None
-                    passing = [
-                        _facet(row, index, float(row.candidate_id == selected)) for row in passing
-                    ]
-    conflicts = {
+                passing = [
+                    _facet(row, index, float(row.candidate_id == selected)) for row in passing
+                ]
+    conflicts = proposition_conflicts | {
         index
         for row in passing
         for index, (overlap, conflict) in enumerate(
@@ -234,13 +255,17 @@ def decide(
     supported: set[int] = set()
     accepted: list[str] = []
     eligibility = 0
-    if not query_truncated and (margin is None or margin >= thresholds.margin):
+    margin_passes = margin is None or margin >= thresholds.margin
+    if not query_truncated:
         for row in passing:
             covered = {
                 index
                 for index, overlap in enumerate(row.coverage)
                 if overlap >= thresholds.overlap
                 and index not in conflicts
+                # A close relevance score does not override an exact
+                # proposition. Check opposing statements across the pool.
+                and (margin_passes or index in verified_propositions)
                 and (row.agreement or overlap >= 0.8)
             }
             if covered:

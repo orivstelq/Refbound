@@ -21,6 +21,7 @@ _REQUIRED = {
     "refbound/generator.py",
     "refbound/audit.py",
     "refbound/policies/minilm-v1.json",
+    "refbound/policies/minilm-v1-answers.json",
     "refbound/mcp_server.py",
     "refbound/call_gate.py",
     "refbound/caller.py",

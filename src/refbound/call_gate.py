@@ -13,7 +13,7 @@ from inspect import Signature
 from pathlib import Path
 from textwrap import dedent
 
-from refbound.api_compare import Endpoint, _endpoint
+from refbound.api_compare import Endpoint, _endpoint, known_noncallable
 from refbound.api_store import ApiInventory, ApiScope, get_inventory, logical_scope
 from refbound.api_types import ANALYZER, import_name
 from refbound.caller import CallSite, scan_calls
@@ -79,7 +79,7 @@ def _declaration_header(quote: str) -> ast.FunctionDef | ast.AsyncFunctionDef | 
     raise ValueError("unresolved declaration")
 
 
-def _signature(endpoint: Endpoint) -> tuple[Signature, bool]:
+def _signature(endpoint: Endpoint, *, instance: bool) -> tuple[Signature, bool]:
     symbol = endpoint.symbol
     assert symbol is not None
     constructor = symbol.kind == "class" and symbol.calling is not None
@@ -88,14 +88,24 @@ def _signature(endpoint: Endpoint) -> tuple[Signature, bool]:
     if len(quotes) != 1:
         raise ValueError("missing unique callable declaration")
     declaration = _declaration_header(quotes[0])
-    if declaration.decorator_list:
+    calling = (symbol.calling or "").removesuffix("-async")
+    # Trust the inventory's resolved convention, but allow only bare built-in
+    # descriptor decorators here. Other decorators can change the call shape.
+    descriptor = {"class": "classmethod", "static": "staticmethod"}.get(calling)
+    if declaration.decorator_list and (
+        descriptor is None
+        or len(declaration.decorator_list) != 1
+        or ast.unparse(declaration.decorator_list[0]) not in {descriptor, f"builtins.{descriptor}"}
+    ):
         raise ValueError("decorated callable")
     if isinstance(declaration, ast.ClassDef):
         if symbol.kind != "class" or constructor or declaration.bases or declaration.keywords:
             raise ValueError("unknown constructor")
         return Signature(), False
-    if constructor and (declaration.name != "__init__" or symbol.calling != "instance"):
+    if constructor and (declaration.name != "__init__" or calling != "instance"):
         raise ValueError("unknown receiver")
+    if symbol.kind in {"method", "constructor"} and calling not in {"instance", "class", "static"}:
+        raise ValueError("unknown descriptor")
     args = declaration.args
     positional = [*args.posonlyargs, *args.args]
     default_start = len(positional) - len(args.defaults)
@@ -121,28 +131,47 @@ def _signature(endpoint: Endpoint) -> tuple[Signature, bool]:
     )
     if args.kwarg is not None:
         parameters.append(InspectParameter(args.kwarg.arg, InspectParameter.VAR_KEYWORD))
-    if constructor and any(
+    if (constructor or symbol.kind in {"method", "constructor"}) and any(
         item.name.startswith("__") and not item.name.endswith("__") for item in parameters
     ):
-        raise ValueError("constructor uses class-private parameter names")
-    return Signature(parameters), constructor
+        raise ValueError("callable uses class-private parameter names")
+    implicit = constructor or calling == "class" or (instance and calling == "instance")
+    return Signature(parameters), implicit
 
 
-def _binding(endpoint: Endpoint, call: CallSite) -> tuple[str, str]:
+def _binding(
+    endpoint: Endpoint, call: CallSite, receiver: tuple[Endpoint, CallSite] | None = None
+) -> tuple[str, str]:
+    if call.receiver is not None:
+        if receiver is None or not _known_instance(*receiver):
+            return "unknown", "instance-construction-unresolved"
+        if endpoint.status == "ABSENT":
+            # Old inventories did not record __call__. A missing instance
+            # attribute can also be supplied by the constructor.
+            return "unknown", "instance-member-unresolved"
     symbol = endpoint.symbol
     if endpoint.status == "ABSENT":
         return "absent", "no-public-declaration"
+    if known_noncallable(endpoint):
+        return "rejects", "declaration-is-a-noncallable-literal"
     if (
         endpoint.status != "PRESENT"
         or symbol is None
         or symbol.parameters is None
         or symbol.concerns
-        or symbol.kind not in {"function", "class"}
+        or symbol.kind not in {"function", "class", "method", "constructor"}
         or not endpoint.evidence
+        or (
+            symbol.kind in {"method", "constructor"}
+            and any(
+                issue.code == "DYNAMIC_NAMESPACE" and issue.scope == symbol.name.rpartition(".")[0]
+                for issue in endpoint.issues
+            )
+        )
     ):
         return "unknown", "declaration-not-a-resolved-callable"
     try:
-        signature, implicit = _signature(endpoint)
+        signature, implicit = _signature(endpoint, instance=call.receiver is not None)
     except (SyntaxError, tokenize.TokenError, TypeError, ValueError, RecursionError):
         return "unknown", "invalid-observed-signature"
     params = signature.parameters.values()
@@ -160,15 +189,52 @@ def _binding(endpoint: Endpoint, call: CallSite) -> tuple[str, str]:
     return "binds", "written-argument-shape-binds"
 
 
+def _known_instance(endpoint: Endpoint, construction: CallSite) -> bool:
+    if (
+        endpoint.symbol is None
+        or endpoint.symbol.kind != "class"
+        or endpoint.symbol.calling is not None
+        or any(issue.code == "DYNAMIC_NAMESPACE" for issue in endpoint.issues)
+    ):
+        # A custom __init__ may install instance attributes that shadow the
+        # methods in the class inventory. Its cited header cannot rule this out.
+        return False
+    if construction.uncertainty or _binding(endpoint, construction)[0] != "binds":
+        return False
+    try:
+        (quote,) = (c.quote for c in endpoint.evidence if c.reference.role == "definition")
+        declaration = _declaration_header(quote)
+    except (SyntaxError, tokenize.TokenError, ValueError, RecursionError):
+        return False
+    # An inherited __new__, a custom metaclass or a class decorator
+    # could make the call return an instance of an unrelated class.
+    return (
+        isinstance(declaration, ast.ClassDef)
+        and not declaration.bases
+        and not declaration.keywords
+        and not declaration.decorator_list
+    )
+
+
 def _finding(
-    call: CallSite, before: Endpoint, after: Endpoint, *, same_repository: bool
+    call: CallSite,
+    before: Endpoint,
+    after: Endpoint,
+    *,
+    same_repository: bool,
+    receiver: Declarations | None = None,
+    construction: CallSite | None = None,
 ) -> CallFinding:
     if call.uncertainty:
         return CallFinding(call, "unknown", "unknown", "unknown", call.uncertainty)
     if not same_repository:
         return CallFinding(call, "unknown", "unknown", "unknown", "incompatible-repository-scopes")
-    first, why_first = _binding(before, call)
-    second, why_second = _binding(after, call)
+    first, why_first = _binding(
+        before, call, (receiver.before, construction) if receiver and construction else None
+    )
+    second, why_second = _binding(
+        after, call, (receiver.after, construction) if receiver and construction else None
+    )
     if first == "binds" and second in {"rejects", "absent"}:
         return CallFinding(call, "breaking", first, second, why_second)
     if first in {"rejects", "absent"}:
@@ -276,6 +342,9 @@ def check_call_sites(
             if quote_bytes > _QUOTE_BUDGET:
                 raise RefboundError("declaration citations exceed 1 MiB; check a smaller call file")
             endpoints[name] = Declarations(name, before, after)
+    direct = {
+        (call.line, call.column, call.symbol): call for call in calls if call.receiver is None
+    }
     findings = tuple(
         CallFinding(call, "unknown", "unknown", "unknown", call.uncertainty)
         if call.uncertainty is not None
@@ -284,6 +353,10 @@ def check_call_sites(
             endpoints[call.symbol].before,
             endpoints[call.symbol].after,
             same_repository=compatible,
+            receiver=endpoints.get(call.receiver) if call.receiver is not None else None,
+            construction=direct.get((call.line, call.column, call.receiver))
+            if call.receiver is not None
+            else None,
         )
         for call in calls
     )
