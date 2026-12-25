@@ -77,6 +77,8 @@ def test_demo_and_topic_groups_are_excluded(monkeypatch: pytest.MonkeyPatch) -> 
         check_isolation([case], [], demo_spans(browser))
     with pytest.raises(ValueError, match="exposed case"):
         check_isolation([case], [replace(case, id="old", question="When is the timeout?")], [])
+    with pytest.raises(ValueError, match="exposed case"):
+        check_isolation([case], [replace(case, package="other", id="old", anchors=())], [])
     related = replace(case, id="r2", group="closing", anchors=())
     with pytest.raises(ValueError, match="require one group"):
         check_isolation([case, related], [], [])

@@ -149,9 +149,15 @@ def check_isolation(
         if any(anchor.overlaps(span) for anchor in case.anchors for span in browser_spans):
             raise ValueError(f"{case.id}: source overlaps the browser corpus")
         for previous in history:
-            if case.package == previous.package and (
-                case.group == previous.group
-                or near_duplicate(case.question, previous.question)
+            if (
+                _question_tokens(case.question) == _question_tokens(previous.question)
+                or (
+                    case.package == previous.package
+                    and (
+                        case.group == previous.group
+                        or near_duplicate(case.question, previous.question)
+                    )
+                )
                 or any(a.overlaps(b) for a in case.anchors for b in previous.anchors)
             ):
                 raise ValueError(f"{case.id}: overlaps exposed case {previous.id}")

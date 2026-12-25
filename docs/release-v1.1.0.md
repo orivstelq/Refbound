@@ -1,6 +1,6 @@
 # Refbound v1.1.0 release notes
 
-**Publication status: blocked by evaluation.** The published distribution remains [v1.0.0](https://github.com/orivstelq/Refbound/releases/tag/v1.0.0). See the [verification record](v1.1-verification.md) and [first-run results](evaluation-v1.1-results.md) under [publication policy v2](release-policy-v2.md).
+**Publication status: blocked by evaluation.** The published distribution remains [v1.0.0](https://github.com/orivstelq/Refbound/releases/tag/v1.0.0). See the [reliability development verification](v1.1-reliability.md), [original verification record](v1.1-verification.md) and [first-run results](evaluation-v1.1-results.md) under [publication policy v2](release-policy-v2.md).
 
 Refbound indexes documentation from local, immutable Git snapshots. v1.1 adds an installed model-free demo, a registry covering 15 libraries and 30 exact versions, RST and MDX source ingestion, and repository-wide dependency upgrade audits. Use `refbound libraries` to see the pinned commits, selected documentation paths and static API coverage. Use `refbound audit-repo` to inspect written call-site compatibility across a repository with before and after declaration citations.
 

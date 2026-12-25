@@ -193,9 +193,10 @@ def dataset_items(manifest: dict[str, Any]) -> Iterable[DatasetItem]:
         if anchor is not None:
             if anchor["commit"] != case["commit"]:
                 raise ValueError(f"{case['id']}: anchor and requested snapshot disagree")
+            repository = case.get("repository") or REPOSITORIES[case["package"]]
             spans = (
                 SourceSpan(
-                    snapshot_identity(case["package"], case["version"], case["commit"]),
+                    SnapshotIdentity(case["package"], case["version"], repository, case["commit"]),
                     anchor["path"],
                     anchor["sha256"],
                     anchor["start_byte"],
