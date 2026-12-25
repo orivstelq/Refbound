@@ -3,11 +3,11 @@
   <img src="docs/assets/refbound.svg" width="300" alt="Refbound">
 </picture>
 
-Refbound answers questions from the Markdown documentation of an exact Python package version. It also retrieves citable passages and compares static API declarations across releases.
+Refbound is local-first documentation and dependency intelligence for exact Python package versions. Search committed documentation, replay source citations, and check direct Python call sites before an upgrade.
 
 **Experimental software.** Evaluation labels were assistant-authored from pinned source material. Independent human review is pending. The evidence policy is development-calibrated, and held-out evaluation has not been performed. Citation integrity does not establish semantic entailment. Static API comparison does not establish behavioral compatibility. [Experimental publication policy](docs/release-readiness.md)
 
-[Product site and recorded demo](https://orivstelq.github.io/Refbound/) · [CLI reference](docs/cli.md) · [Release verification](docs/release-verification.md)
+[Product site](https://orivstelq.github.io/Refbound/) · [Interactive demo](https://orivstelq.github.io/Refbound/demo/) · [CLI reference](docs/cli.md) · [Candidate verification](docs/v1.1-status.md)
 
 ## What Refbound solves
 
@@ -153,7 +153,7 @@ uv run --locked --offline refbound --db "$httpx_index" \
 
 ## MCP integration
 
-The local server exposes `list_versions`, `query_evidence`, `compare_api`, `check_calls`, and `verify_citation` over stdio. Its client cannot change the configured index or model paths. Copy the [example configuration](docs/refbound.example.toml) to an operator-managed location. Relative paths resolve from that file. See the [tool guide](docs/mcp.md).
+The local read-only server exposes version inventory, documentation retrieval, citation replay, API comparison and direct call-site checks over stdio. The candidate adds curated library discovery and inline dependency declarations. Clients cannot change the configured index or model paths. Copy the [example configuration](docs/refbound.example.toml) to an operator-managed location. Relative paths resolve from that file. See the [tool guide](docs/mcp.md).
 
 ```sh
 /absolute/path/to/refbound/.venv/bin/refbound --config /absolute/path/to/refbound.toml mcp
