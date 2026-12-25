@@ -14,7 +14,7 @@ Report vulnerabilities privately to the maintainers using GitHub private vulnera
 
 ## Local generation
 
-Only the CLI can invoke the explicitly configured generator. A fixed worker verifies the pinned ONNX graph and tokenizer before loading them. It accepts an input prompt on stdin, runs greedy decoding and exits. It has no tool interface, shell evaluation, remote inference fallback or executable model code. The parent enforces a wall-clock timeout. The worker shares the operator's OS privileges. The native runtime and model parsers remain trusted dependencies.
+Only the CLI can invoke the explicitly configured generator. A fixed worker verifies the pinned ONNX graph and tokenizer before loading them. It accepts prompts on stdin, scores only the permitted single-token choices and exits. It has no tool interface, shell evaluation, remote inference fallback or executable model code. The parent validates the selections and enforces a wall-clock timeout. The worker shares the operator's OS privileges. The native runtime and model parsers remain trusted dependencies.
 
 Passages, questions and generated claims are untrusted data. Validate the complete structured response before displaying any claim. Escape role markers in prompt data and suppress terminal control characters in displayed text. The JSON citation retains the original quote. Never run generated commands automatically. Warnings and citation checks cannot prove that a statement follows from a source.
 

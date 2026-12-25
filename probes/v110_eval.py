@@ -319,7 +319,14 @@ def structural(db: Path, case: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def run(manifest: dict[str, Any], work: Path, index_dir: Path, policy: Path) -> None:
+def run(
+    manifest: dict[str, Any],
+    work: Path,
+    index_dir: Path,
+    policy: Path,
+    *,
+    answers_only: bool = False,
+) -> None:
     work.mkdir(parents=True, exist_ok=True)
     with (
         (work / "predictions.jsonl").open("x", encoding="utf-8") as log,
@@ -336,6 +343,9 @@ def run(manifest: dict[str, Any], work: Path, index_dir: Path, policy: Path) -> 
                 "split": "development",
                 "scorer": "canonical-scope-v1",
                 "policy": load_policy(policy).fingerprint(),
+                "implementation": subprocess.check_output(
+                    ["git", "-C", HERE, "rev-parse", "HEAD"], text=True, timeout=10
+                ).strip(),
                 "platform": platform.platform(),
                 "sqlite": sqlite3.sqlite_version,
             }
@@ -344,7 +354,7 @@ def run(manifest: dict[str, Any], work: Path, index_dir: Path, policy: Path) -> 
             db = index_dir / f"{lib.package}.sqlite3"
             if not db.is_file():
                 raise ValueError(f"missing curated snapshot index: {lib.package}")
-            for release in lib.releases:
+            for release in () if answers_only else lib.releases:
                 start = monotonic()
                 try:
                     vectors = materialize(
@@ -371,7 +381,7 @@ def run(manifest: dict[str, Any], work: Path, index_dir: Path, policy: Path) -> 
                     )
             cases = (row for row in manifest["cases"] if row["package"] == lib.package)
             for case in cases:
-                for variant, mode, symbols in MODES:
+                for variant, mode, symbols in () if answers_only else MODES:
                     trust = (
                         TrustRun(ranker.score, RANKER, policy, True)
                         if variant == "reranked"
@@ -452,7 +462,7 @@ def run(manifest: dict[str, Any], work: Path, index_dir: Path, policy: Path) -> 
                         ),
                     }
                 )
-            for task in manifest["structural"]:
+            for task in () if answers_only else manifest["structural"]:
                 if task["package"] == lib.package:
                     try:
                         emit(structural(db, task))
@@ -544,6 +554,9 @@ def main() -> None:
     parser.add_argument(
         "--previous-policy", action="store_true", help="Use historical evidence policy"
     )
+    parser.add_argument(
+        "--answers-only", action="store_true", help="Replay answers against prepared vector indexes"
+    )
     parser.add_argument("--check-isolation", action="store_true", help="Preflight; do not infer")
     parser.add_argument(
         "--exposed-manifest",
@@ -583,6 +596,7 @@ def main() -> None:
             args.work,
             args.indexes,
             POLICY if args.previous_policy else MINILM_ANSWER_POLICY,
+            answers_only=args.answers_only,
         )
     else:
         parser.error("provide curated --indexes or a v1.0.0 --baseline binary")

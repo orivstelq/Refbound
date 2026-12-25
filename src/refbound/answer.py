@@ -16,6 +16,7 @@ from refbound.generator import (
 from refbound.grounding import Claim as Claim
 from refbound.grounding import (
     direct_rationale,
+    excerpt_choices,
     grounded_claim,
     lifecycle_answers,
     missing_rationale,
@@ -210,16 +211,19 @@ def ask_index(
     if explanation := direct_rationale(remaining, sources):
         answers.update(dict.fromkeys(remaining, explanation))
         remaining = ()
-    if remaining and generator is None:
+    data = GenerationInput(remaining, {k: s.quote for k, s in sources.items()})
+    if remaining and not examples(data):
+        data = replace(data, choices=excerpt_choices(remaining, sources))
+    should_generate = bool(remaining and (examples(data) or any(data.choices)))
+    if should_generate and generator is None:
         return answer.failure(
             "GENERATION_UNAVAILABLE",
             "GENERATOR_NOT_CONFIGURED",
             "configure [generator] in the local TOML file",
         )
     try:
-        if remaining and generator is not None:
+        if should_generate and generator is not None:
             answer = replace(answer, generator=generator.model)
-            data = GenerationInput(remaining, {k: s.quote for k, s in sources.items()})
             proposals = parse_claims(generate(model.root, generator, data), data)
             for facet in remaining:
                 answers[facet] = grounded_claim(facet, proposals, sources)
