@@ -11,14 +11,13 @@
 <body>
   <header class="page masthead">
     <a href="./" aria-label="Refbound home"><img src="assets/refbound.svg" width="144" height="40" alt="Refbound"></a>
-    <nav aria-label="Main"><a href="demo/">Demo</a><a href="#install">Install</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
+    <nav aria-label="Main"><a aria-current="page" href="./">Overview</a><a href="docs/">Documentation</a><a href="libraries/">Supported Libraries</a><a href="demo/">Interactive Demo</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
   </header>
   <main class="page">
     <section class="hero">
       <div>
-        <p class="eyebrow">Local Python developer tooling</p>
-        <h1>Version-aware documentation intelligence.</h1>
-        <p class="lead">Search exact-version documentation, verify evidence, and inspect Python API changes before upgrading dependencies.</p>
+        <h1>Documentation for the version you use</h1>
+        <p class="lead">Refbound searches pinned Python documentation locally, links passages to verifiable source, and checks Python call sites before dependency upgrades.</p>
         <div class="actions">
           <a class="button primary" href="demo/">Interactive demo</a>
           <a class="button" href="#install">Installation</a>
@@ -41,19 +40,18 @@
       </article>
     </section>
     <section class="features" aria-label="Capabilities">
-      <article><p class="eyebrow">01 / Find</p><h2>Pin the source</h2><p>Search indexed Markdown by exact version or immutable Git commit. An unavailable version returns no evidence.</p></article>
+      <article><p class="eyebrow">01 / Find</p><h2>Pin the source</h2><p>Search indexed documentation by exact version. An unavailable version returns no evidence.</p></article>
       <article><p class="eyebrow">02 / Check</p><h2>Replay citations</h2><p>Inspect the original file, byte span, and quote behind a passage. Local answers can leave unsupported questions open.</p></article>
       <article><p class="eyebrow">03 / Compare</p><h2>Inspect an upgrade</h2><p>Compare Python declarations and check how calls bind across versions. Dynamic behavior can remain unknown.</p></article>
     </section>
     <section class="install" id="install">
-      <div><p class="eyebrow">Installation</p><h2>Start with the locked environment</h2><p>Use Python 3.12 and uv. Exact-version lexical search and static API analysis run without models.</p>
-        <a href="https://github.com/orivstelq/Refbound/blob/main/README.md#installation">Read the setup guide →</a>
+      <div><h2>Install from GitHub</h2><p>Use uv and Python 3.12. Exact-version lexical search and static API analysis run without model files or an API key.</p>
+        <a href="docs/#quickstart">Start with a first query →</a>
       </div>
-      <pre><code>git clone https://github.com/orivstelq/Refbound.git
-cd Refbound
-git checkout v1.0.0
-uv sync --locked --python 3.12.16
-uv run --locked --offline refbound --help</code></pre>
+      <pre><code>uv tool install --python 3.12.16 \
+  --with mcp==2.3.0 --with griffe==2.4.1 \
+  https://github.com/orivstelq/Refbound/releases/download/v1.0.0/refbound-1.0.0-py3-none-any.whl
+refbound --version</code></pre>
     </section>
   </main>
   <footer class="page footer">

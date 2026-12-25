@@ -6,7 +6,7 @@ on:
     paths:
       - site/**
       - docs/assets/**
-      - docs/licenses/httpx-BSD-3-Clause.txt
+      - docs/licenses/**
       - .github/workflows/pages.yml
   workflow_dispatch:
 
@@ -33,6 +33,7 @@ jobs:
           cp -R site/. "$output/"
           cp docs/assets/refbound.svg docs/assets/refbound-icon.svg "$output/assets/"
           cp docs/licenses/httpx-BSD-3-Clause.txt "$output/httpx-license.txt"
+          cp docs/licenses/flask-BSD-3-Clause.txt "$output/flask-license.txt"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ${{ runner.temp }}/refbound-pages

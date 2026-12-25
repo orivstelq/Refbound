@@ -3,44 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Explore recorded Refbound documentation searches, verified citations, and HTTPX upgrade analysis.">
+  <meta name="description" content="Search exact versions of HTTPX and Flask documentation, inspect verified citations, and compare HTTPX upgrades.">
   <title>Interactive demo · Refbound</title>
   <link rel="icon" href="../assets/refbound-icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../style.css">
-  <script src="demo.js" defer></script>
+  <script src="demo.js" type="module"></script>
 </head>
 <body>
   <header class="page masthead">
     <a href="../" aria-label="Refbound home"><img src="../assets/refbound.svg" width="144" height="40" alt="Refbound"></a>
-    <nav aria-label="Main"><a aria-current="page" href="./">Demo</a><a href="../#install">Install</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
+    <nav aria-label="Main"><a href="../">Overview</a><a href="../docs/">Documentation</a><a href="../libraries/">Supported Libraries</a><a aria-current="page" href="./">Interactive Demo</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
   </header>
   <main class="page demo">
-    <p class="eyebrow">Recorded development runs</p>
-    <h1>Explore Refbound</h1>
-    <p class="lead">Pick an example to inspect real Refbound output. The browser displays saved results from pinned snapshots; no backend or live inference runs here.</p>
+    <h1>Search pinned documentation</h1>
+    <p class="lead">Search selected HTTPX and Flask guides in your browser, then inspect the source behind each result. The browser ranks words within one version. Hybrid retrieval, reranking, and local answers run in the CLI.</p>
     <nav class="demo-nav" aria-label="Demo sections"><a href="#search">Documentation search</a><a href="#upgrade">Upgrade analysis</a><a href="#abstention">Insufficient evidence</a></nav>
-    <p id="load-status" role="status">Loading recorded results…</p>
-    <noscript><p>JavaScript is required to inspect the recorded results.</p></noscript>
-    <div id="recording" hidden>
-      <section id="search" class="panel">
-        <div class="section-head"><p class="eyebrow">01 / Search</p><h2>Documentation evidence</h2><p>Snapshot-scoped lexical matches, in rank order. Retrieval alone does not assess answerability.</p></div>
-        <div class="controls">
-          <label>HTTPX version<select id="doc-version"></select></label>
-          <label>Example question<select id="question"></select></label>
-        </div>
+    <noscript><p>JavaScript is required for browser search and the interactive upgrade examples.</p></noscript>
+    <section id="search" class="panel">
+      <div class="section-head"><h2>Documentation evidence</h2><p>Results are ranked lexical matches. Read the source to decide whether it answers your question.</p></div>
+      <p id="search-status" role="status">Loading the local search corpus…</p>
+      <div id="search-engine" hidden>
+        <form class="controls" id="search-form" role="search">
+          <div><label for="doc-package">Library</label><select id="doc-package"></select></div>
+          <label>Exact version<input id="doc-version" list="available-versions" maxlength="32" autocomplete="off" required><datalist id="available-versions"></datalist></label>
+          <label>Search documentation<input id="question" type="search" maxlength="200" required></label>
+          <button class="button primary" type="submit">Search</button>
+        </form>
         <div id="search-output" aria-live="polite"></div>
-      </section>
+      </div>
+    </section>
+    <p id="load-status" role="status">Loading recorded upgrade and answer results…</p>
+    <div id="recording" hidden>
       <section id="upgrade" class="panel">
-        <div class="section-head"><p class="eyebrow">02 / Compare</p><h2>Dependency upgrade</h2><p>Static declaration and argument binding checks. These results do not establish runtime behavior.</p></div>
+        <div class="section-head"><h2>Recorded dependency upgrade</h2><p>Static declaration and argument binding checks from verified HTTPX releases. These results do not establish runtime behavior.</p></div>
         <div class="controls">
-          <label>From HTTPX<select id="from-version"></select></label>
-          <label>To HTTPX<select id="to-version"></select></label>
-          <label>Symbol<select id="symbol"></select></label>
+          <div><label for="from-version">From HTTPX</label><select id="from-version"></select></div>
+          <div><label for="to-version">To HTTPX</label><select id="to-version"></select></div>
+          <div><label for="symbol">Symbol</label><select id="symbol"></select></div>
         </div>
         <div id="upgrade-output" aria-live="polite"></div>
         <div class="call-check">
           <h3>Python call-site check</h3>
-          <label>Example call<select id="call"></select></label>
+          <label for="call">Example call</label><select id="call"></select>
           <div id="call-output" aria-live="polite"></div>
         </div>
       </section>
@@ -51,7 +55,7 @@
     </div>
   </main>
   <footer class="page footer">
-    <p>HTTPX excerpts are used under the <a href="../httpx-license.txt">BSD 3-Clause license</a>.</p>
+    <p>BSD-3-Clause notices: <a href="../httpx-license.txt">HTTPX</a> · <a href="../flask-license.txt">Flask</a>.</p>
     <nav aria-label="Demo resources"><a href="../recordings.json">Recorded JSON</a><a href="https://github.com/orivstelq/Refbound/blob/main/docs/release-verification.md#demo-reproduction">Reproduce the demo</a></nav>
   </footer>
 </body>

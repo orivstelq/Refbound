@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Supported Libraries · Refbound</title>
+  <link rel="icon" href="../assets/refbound-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+  <script defer src="libraries.js"></script>
+</head>
+<body>
+  <header class="page masthead">
+    <a href="../" aria-label="Refbound home"><img src="../assets/refbound.svg" width="144" height="40" alt="Refbound"></a>
+    <nav aria-label="Main"><a href="../">Overview</a><a href="../docs/">Documentation</a><a aria-current="page" href="./">Supported Libraries</a><a href="../demo/">Interactive Demo</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
+  </header>
+  <main class="page demo">
+    <h1>Supported libraries</h1>
+    <p class="lead">The v1.1 release candidate indexes selected source documentation at these exact versions. Static API analysis is available where listed. Browser search uses a smaller corpus of HTTPX and Flask guides.</p>
+    <p>See <a href="../docs/#first-query">the v1.0.0 quickstart</a> for the currently published wheel.</p>
+    <div id="library-filter" hidden>
+      <label>Filter by library or version<input id="library-query" type="search" maxlength="80"></label>
+    </div>
+    <p id="library-status" role="status">Loading library registry…</p>
+    <noscript><p><a href="registry.json">View the registry as JSON</a>.</p></noscript>
+    <div id="library-list" class="registry"></div>
+  </main>
+  <footer class="page footer"><p>Coverage is based on source and engineering checks. Independent evaluation is pending.</p><a href="registry.json">Registry JSON</a></footer>
+</body>
+</html>
