@@ -10,6 +10,7 @@ from typing import Literal
 
 from refbound.database import BASE_SCHEMA_VERSION, connection, schema_version, transaction
 from refbound.embeddings import REPRESENTATION, Embedded
+from refbound.focus import FOCUS_POOL, focused_inputs
 from refbound.inputs import InputError, Limits, RefboundError
 from refbound.lifecycle import status_question
 from refbound.policy import (
@@ -61,6 +62,7 @@ class TrustRun:
     calibration: Calibration | None = None
     policy_error: str | None = None
     trace: Trace | None = None
+    focused: bool = False
 
 
 @dataclass(frozen=True)
@@ -288,6 +290,22 @@ def query(
     cap = settings.result_limit if result_limit is None else result_limit
     if type(cap) is not int or not 1 <= cap <= 30:
         raise InputError("query result limit must be an integer from 1 to 30")
+    if (
+        trust
+        and trust.focused
+        and (
+            mode != "hybrid"
+            or trust.settings.profile != "minilm-v1"
+            or cap > FOCUS_POOL
+            or trust.policy_path is not None
+            or trust.calibration is not None
+            or trust.policy_error is not None
+            or trust.diagnostic_candidates
+        )
+    ):
+        raise InputError(
+            "focused ranking requires uncalibrated MiniLM hybrid retrieval and limit <= 10"
+        )
     requested_package, requested_version = package[:200], pin[:128] if pin is not None else None
     resolution = resolve_version(package, pin, lockfile)
     scope = None
@@ -503,7 +521,7 @@ def _trust_result(
         reranked, relevance = _rerank(question, baseline.evidence, trust)
     except RefboundError as error:
         return _trust_failure(result, "RERANKER_UNAVAILABLE", str(error))
-    if policy and policy.decision_rules == WINDOW_RULES:
+    if trust.focused or (policy and policy.decision_rules == WINDOW_RULES):
         # Keep raw model scores and ranks for the calibrated margin. The
         # final order governs both retrieval and the parent selection pool.
         reranked = tuple(
@@ -511,6 +529,16 @@ def _trust_result(
             for i, item in enumerate(sorted(reranked, key=_context_rank), 1)
         )
         relevance = tuple(relevance[item.reranker.rank - 1] for item in reranked if item.reranker)
+    if trust.focused:
+        try:
+            reranked = _focused_order(question, reranked[:FOCUS_POOL], trust, started)
+        except RefboundError as error:
+            return _trust_failure(result, "RERANKER_UNAVAILABLE", str(error))
+        note = Diagnostic(
+            "FOCUSED_RANKING",
+            "Uncalibrated two-pass mean. Reranker metadata describes the parent.",
+        )
+        result = replace(result, diagnostics=(*result.diagnostics, note))
     if trust.trace is not None:
         trust.trace("reranking", {"seconds": monotonic() - started, "candidates": reranked})
     if policy is None:
@@ -597,15 +625,7 @@ def _rerank(
     scores = trust.score(question, [reranker_input(item.occurrences[0]) for item in candidates])
     if monotonic() >= deadline:
         raise RefboundError("reranker exceeded its time budget")
-    if len(scores) != len(candidates) or any(
-        not isinstance(score, Relevance)
-        or type(score.score) not in {int, float}
-        or not math.isfinite(score.score)
-        or type(score.query_truncated) is not bool
-        or type(score.passage_truncated) is not bool
-        for score in scores
-    ):
-        raise RefboundError("invalid reranker output count or score")
+    _validate_scores(scores, len(candidates))
     ranked = sorted(
         zip(candidates, scores, strict=True),
         key=lambda pair: (
@@ -633,6 +653,47 @@ def _rerank(
             )
         )
     return tuple(items), tuple(score for _, score in ranked)
+
+
+def _validate_scores(scores: list[Relevance], count: int) -> None:
+    if len(scores) != count or any(
+        not isinstance(score, Relevance)
+        or type(score.score) not in {int, float}
+        or not math.isfinite(score.score)
+        or type(score.query_truncated) is not bool
+        or type(score.passage_truncated) is not bool
+        for score in scores
+    ):
+        raise RefboundError("invalid reranker output count or score")
+
+
+def _focused_order(
+    question: str, candidates: tuple[Evidence, ...], trust: TrustRun, started: float
+) -> tuple[Evidence, ...]:
+    if not candidates:
+        return ()
+    parents = tuple(item.occurrences[0] for item in candidates)
+    inputs = focused_inputs(question, parents)
+    deadline = started + trust.settings.time_budget_seconds
+    if monotonic() >= deadline:
+        raise RefboundError("reranker exceeded its time budget")
+    scores = trust.score(question, inputs)
+    if monotonic() >= deadline:
+        raise RefboundError("reranker exceeded its time budget")
+    _validate_scores(scores, len(candidates))
+
+    def mean(pair: tuple[Evidence, Relevance]) -> float:
+        item, score = pair
+        assert item.reranker is not None
+        return item.reranker.score / 2 + score.score / 2
+
+    # Stable ties retain the contextual order. Only the full verified occurrence
+    # scored in both passes is returned, never its temporary scoring view.
+    ranked = sorted(zip(candidates, scores, strict=True), key=mean, reverse=True)
+    return tuple(
+        replace(item, final_rank=i, occurrences=item.occurrences[:1])
+        for i, (item, _) in enumerate(ranked, 1)
+    )
 
 
 def _context_rank(item: Evidence) -> tuple[float, int]:

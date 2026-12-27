@@ -240,6 +240,11 @@ def _parser() -> argparse.ArgumentParser:
     search.add_argument(
         "--policy", type=Path, help="select a compatible calibrated evidence policy"
     )
+    search.add_argument(
+        "--focused",
+        action="store_true",
+        help="experimental MiniLM two-pass hybrid ranking without evidence decisions (limit 10)",
+    )
     search.add_argument("--diagnostic-candidates", action="store_true")
     api = commands.add_parser("build-api", help="build a static API snapshot from committed Python")
     api.add_argument("package")
@@ -503,18 +508,28 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError(
                     "select hybrid evidence mode for a policy or diagnostic candidates"
                 )
+            if args.focused and (
+                retrieval_only or args.policy is not None or args.diagnostic_candidates
+            ):
+                raise InputError("--focused requires hybrid ranking without policy or diagnostics")
+            rank_settings = (
+                replace(settings.reranker, profile="minilm-v1")
+                if args.focused
+                else settings.reranker
+            )
             with (
                 embedding_runtime(settings.model) as embedder,
-                reranking_runtime(settings.model.root, settings.reranker) as reranker,
+                reranking_runtime(settings.model.root, rank_settings) as reranker,
             ):
                 trust = (
                     None
                     if retrieval_only
                     else TrustRun(
                         reranker.score,
-                        settings.reranker,
-                        args.policy or settings.policy,
+                        rank_settings,
+                        None if args.focused else args.policy or settings.policy,
                         args.diagnostic_candidates,
+                        focused=args.focused,
                     )
                 )
                 response = query_index(
