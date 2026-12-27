@@ -18,6 +18,16 @@ Relevant separately installed transitive components include Hugging Face Tokeniz
 
 ## Models and tokenizer artifacts
 
+The [reasoning experiments](docs/v1.1-reasoning-development.md) use locally
+supplied artifacts outside the product. The
+[Qwen3.5-4B checkpoint](https://huggingface.co/Qwen/Qwen3.5-4B/tree/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a)
+and [Unsloth GGUF conversion](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523)
+declare Apache-2.0. See the [earlier local model study](docs/v1.1-semantic-development.md#larger-local-answer-selector)
+for Qwen3-4B-Instruct-2507 and llama.cpp, and the
+[development comparison](docs/v1.1-final-development.md) for the
+DeBERTa classifier. No model, tokenizer or server binary is bundled.
+
+
 - The BAAI BGE-small-en-v1.5 embedding model is provisioned from Qdrant's ONNX conversion at `aa8f8b060edb00e03bfdd08813a2949946c8ba55`. The conversion's model card declares MIT. [Pinned conversion](https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/tree/aa8f8b060edb00e03bfdd08813a2949946c8ba55), [Upstream model card](https://huggingface.co/BAAI/bge-small-en-v1.5)
 - The opt-in `minilm-v1` profile provisions `onnx/model.onnx`, tokenizer and configuration files directly from the [cross-encoder/ms-marco-MiniLM-L6-v2 repository](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a/onnx) at `233902d25c440f23af6f7d6e94d2946bac0bee0a`. The repository declares Apache-2.0.
 - The `generator` download uses `onnx/model_q4.onnx` and `tokenizer.json` from [HuggingFaceTB/SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct/tree/31b70e2e869a7173562077fd711b654946d38674/onnx) at `31b70e2e869a7173562077fd711b654946d38674`. The [model card](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) declares Apache-2.0.

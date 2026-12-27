@@ -20,6 +20,8 @@ Resolve scope first. Apply the snapshot restriction inside exact-symbol lookup, 
 
 Before returning evidence, validate its snapshot membership, digest and byte span against the original bytes and derive the quote from that span. Fail closed with a diagnostic on invalid provenance. Return the resolved version and commit, verdict, reason codes, match components and evidence with path, headings, span, quote and citation status.
 
+The experimental CLI option `query --focused` ranks verified documents only. It uses the existing MiniLM hybrid pool, including snapshot-local lexical statistics. Take up to ten parents in contextual order. Score a query-focused view of each parent with the same cross-encoder and order by the arithmetic mean of its parent and focused logits. Break ties in contextual order. Both passes share a time budget. Return the full verified occurrence, preserve the raw parent reranker metadata and report the new position as `final_rank`. This option never evaluates sufficiency or runs a generator.
+
 ## Static API comparison
 
 `build-api` explicitly builds an inventory for an existing exact version binding. Read and hash the commit, trees and selected Python blobs through the immutable Git importer. Load only the bounded staged Python files with locked Griffe, with dynamic inspection and external resolution disabled. Record the selected import root and distribution mapping basis. Store original Python source and static declarations in schema 2, separately from Markdown retrieval tables. Migration 002 and initial API publication can commit together. Versions sharing a commit and package may reuse the inventory while retaining separate version scopes.

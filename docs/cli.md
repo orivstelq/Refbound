@@ -17,3 +17,27 @@ Run `refbound --help` for global options and `refbound COMMAND --help` for exact
 Most commands emit JSON; `ask --json` and `audit-repo --json` select their structured reports. Keep stdout separate from stderr. Inspect operation-specific verdicts and diagnostics as well as the process exit status. An audit can succeed with identified breaks or missing endpoints. For `check-calls` and `audit-repo`, `0` means the analyzed calls bind on both sides, `3` reports an observed break, and `4` indicates an inconclusive result.
 
 A version request has no fallback. Use `list` to identify available exact releases and their stored commits. A verified citation authenticates a quote and its byte range against that index; it does not certify the meaning inferred from the quote. See [answer generation](ask.md), [batch audits](upgrade-audit.md), and [call-site limits](check-calls.md).
+
+## Focused ranking
+
+In a checkout with an indexed version, materialized vectors and the
+`embedding` and `minilm-v1` models already provisioned, run
+
+```sh
+uv run --locked --offline refbound --db "$DB" query "$PACKAGE" "$QUESTION" \
+  --version "$VERSION" --focused --limit 5
+```
+
+This experimental hybrid mode uses MiniLM even if the default reranker
+profile differs. It skips the configured evidence policy and cannot be
+combined with an explicit policy, diagnostic candidates, retrieval-only
+mode or a limit above ten. It never downloads models. Missing artifacts
+or a failed scoring pass leave no ranked evidence.
+
+The second pass scores a short region inside each of up to ten verified
+occurrences. The result contains the entire scored occurrence. Its
+`reranker` fields describe the first pass, including any truncation.
+Use `final_rank` for the combined order. The `FOCUSED_RANKING` diagnostic
+identifies this mode. `RANKED_CANDIDATES` with `not_assessed` means
+you must check whether the passages answer the question. Neither `ask`
+nor MCP uses this option. See the [development comparison](v1.1-reasoning-development.md#retrieval).

@@ -7,7 +7,7 @@ Refbound is local-first documentation and dependency intelligence for exact Pyth
 
 The published v1.0.0 distribution is an experimental prerelease. The v1.1.0 release is governed by the [versioned publication policy](docs/release-policy-v2.md) and its separate [AI-assisted evaluation protocol](docs/evaluation-v1.1.md).
 
-Stable publication is blocked. On the latest frozen evaluation, Refbound returned a correct answer to 22 of 88 answerable questions. See the [qualification results](docs/v1.1-qualification-results.md), [paired Context7 benchmark](docs/v1.1-context7-results.md), and [ten-library development study](docs/v1.1-generalization.md).
+Stable publication is blocked. On the latest frozen evaluation, Refbound returned a correct answer to 22 of 88 answerable questions. See the [qualification results](docs/v1.1-qualification-results.md), [paired Context7 benchmark](docs/v1.1-context7-results.md), [ten-library development study](docs/v1.1-generalization.md) and [claim verification experiments](docs/v1.1-reasoning-development.md).
 
 [Product site](https://orivstelq.github.io/Refbound/) · [Interactive demo](https://orivstelq.github.io/Refbound/demo/) · [CLI reference](docs/cli.md) · [v1.1 quickstart](docs/platform.md)
 
@@ -131,6 +131,8 @@ The development policy can abstain. A missing version returns no evidence. BM25-
 uv run --locked --offline refbound --db "$httpx_index" \
   verify-citation httpx --version 0.28.1 citation.json
 ```
+
+The checkout also offers [experimental focused ranking](docs/cli.md#focused-ranking). It uses the existing embedding and MiniLM models and returns full verified passages with sufficiency unassessed.
 
 ## Check your call sites
 
