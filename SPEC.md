@@ -66,3 +66,10 @@ Use candidate snapshot pairs Pydantic 1.10.15/2.7.4, HTTPX 0.27.2/0.28.1, and Fa
 Record one JSONL row per request: `id`, `split` (calibration/held_out), `query`, `package`, `requested_version` (exact string), `answerability` (full/partial/none), `expected_evidence` (list of commit, path, start/end byte, relevance grade 0–3), `relevant_symbols` (qualified names), `expected_verdict`, `breaking_change_labels` (such as removed, signature_changed or behavior_changed). Pair rows by symbol or comparison group when a change spans versions.
 
 Target at least 120 labeled queries for v0.1. Include unchanged text, changed APIs, wrong-version lookalikes, prereleases, absent versions and unanswerable queries. Group by symbol/topic and version contrast to prevent variants crossing splits. Fit fusion, reranking and abstention on calibration. Freeze settings before held-out scoring. Report Recall@5, MRR@10 and nDCG@10 on answerable rows; wrong-version evidence rate and exact quote/provenance integrity across returned evidence; abstention precision/recall and selective accuracy versus coverage. Report p50/p95 retrieval latency, peak memory and database size with hardware, dataset and cache conditions. Zero wrong-version evidence in strict mode is mandatory. Set other numerical targets empirically.
+
+The v1.1 contextual policy can accept a verified subspan of a reranked
+occurrence after facet-specific scoring or a bounded constraint check.
+The citation always authenticates the complete parent. The answer may
+render a documented method name or a direct denial when the corresponding
+source relation can be checked again from that parent. See [answer
+selection](docs/ask.md#contextual-selection-in-the-v11-development-policy).

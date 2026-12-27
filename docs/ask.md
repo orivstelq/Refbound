@@ -147,3 +147,22 @@ Run `uv run --locked --offline python probes/ask_smoke.py .refbound-models/smoke
 All five verdicts matched the development expectations. Three of three returned citations replayed with zero wrong-version results. Manual inspection matched the three timeout claims to line 1 of `client.md` at `54bd5251940ad882382c61211838c625a73e2705` for version 1 and `68af96e8ae109c2fb496c245503b7d5507e5982d` for version 2. Neither file gives a retry count. A separate two-source check at version 2 also returned the logging destination from line 1 of `logging.md`. Both of its claims matched their distinct passages and both citations replayed.
 
 The development scorer counts replay failures separately from grounding failures using explicit judgments keyed by claim text and reference ID. It requires review of new wording. A regression test changes a supported timeout to 900 seconds while retaining a valid citation and counts one grounding failure. These checks cover a small synthetic corpus. The [original M6 independent review requirement](evaluation.md) and the [v1.1 AI-assisted evaluation protocol](evaluation-v1.1.md) apply to their own evaluation sets.
+
+## Contextual selection in the v1.1 development policy
+
+The default MiniLM policy uses snapshot-local FTS5 statistics in hybrid
+search. Within the verified reranked pool it can rescore paragraph and
+list windows per facet. It retains release headings, limits the second
+pass to twelve windows from eight parents per facet, and checks the
+selected byte boundaries again after replay. An oversized unit cannot
+supply a truncated window. The parent citation still contains the whole
+occurrence. `query` decision signals include selected `windows` keyed by
+facet with a parent chunk digest and half-open absolute byte range.
+
+An explicit mutual exclusion can answer a request to combine two settings.
+A count can refute a duration. A method lookup with a contrasting alternative
+can return a single qualified call name from a documented example or
+signature. No indexed code is executed. The constrained selector continues
+to handle ordinary supported excerpts. The lexical and relationship checks
+can still miss qualifiers, confuse nearby predicates or reject paraphrases.
+A verified excerpt alone gives no general guarantee of correctness.

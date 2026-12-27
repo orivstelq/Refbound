@@ -8,10 +8,12 @@ from textwrap import dedent
 
 import griffe
 
+from refbound.annotations import optional_equivalent
 from refbound.api_store import (
     ApiCitation,
     ApiInventory,
     ApiScope,
+    _verify_blob,
     check_inventory,
     citations,
     get_inventory,
@@ -494,6 +496,62 @@ def structural_changes(name: str, before: Endpoint, after: Endpoint) -> tuple[Ch
     )
 
 
+def _module_bytes(db: sqlite3.Connection, endpoint: Endpoint) -> bytes:
+    for item in endpoint.evidence:
+        ref = item.reference
+        if ref.role != "definition":
+            continue
+        binding = lookup_version(db, ref.package, ref.version)
+        if binding is None or binding.commit != ref.commit:
+            raise RefboundError("annotation source binding changed")
+        row = db.execute(
+            "SELECT original FROM api_files WHERE snapshot_id=? AND package=? AND path=?",
+            (binding.snapshot_id, ref.package, ref.source_path),
+        ).fetchone()
+        if not row:
+            raise RefboundError("missing annotation source")
+        data: bytes = row[0]
+        _verify_blob(ref.commit, ref.blob_oid, ref.source_sha256, data)
+        return data
+    return b""
+
+
+def _compare_declarations(
+    db: sqlite3.Connection, name: str, before: Endpoint, after: Endpoint
+) -> tuple[Change, ...]:
+    changes = structural_changes(name, before, after)
+    if not any(
+        c.label == "ANNOTATION_CHANGED" and c.before and c.after and "|" in c.before + c.after
+        for c in changes
+    ):
+        return changes
+    # Constructors may have signatures in a different defining module.
+    if any(
+        any(e.reference.role == "signature" for e in side.evidence)
+        or not any(e.reference.role == "definition" for e in side.evidence)
+        for side in (before, after)
+    ):
+        return changes
+    old, new = _module_bytes(db, before), _module_bytes(db, after)
+    return tuple(
+        c
+        for c in changes
+        if not (
+            c.label == "ANNOTATION_CHANGED"
+            and c.before
+            and c.after
+            and optional_equivalent(c.before, c.after, old, new)
+        )
+    ) or (
+        Change(
+            "UNCHANGED",
+            "NON_BREAKING",
+            name,
+            basis="equivalent optional type notation in static declarations",
+        ),
+    )
+
+
 def compare(database: Path, package: str, old: str, new: str, symbol: str) -> Comparison:
     return compare_many(database, package, old, new, (symbol,))[0]
 
@@ -509,6 +567,6 @@ def compare_many(
         version = schema_version(db)
         for name in names:
             before, after = (_endpoint(db, package, pin, name, inventories) for pin in (old, new))
-            changes = structural_changes(name, before, after)
+            changes = _compare_declarations(db, name, before, after)
             reports.append(Comparison(1, version, package, name, before, after, changes))
     return reports

@@ -3,7 +3,7 @@
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from pathlib import Path
 
@@ -16,6 +16,7 @@ from refbound.reranker import RerankSettings, reranker_fingerprint
 from refbound.resolution import Diagnostic
 from refbound.signals import FEATURE_VERSION, CandidateSignals
 from refbound.store import Citation
+from refbound.windows import Window
 
 POLICY_SCHEMA = 1
 RULES = (
@@ -24,9 +25,10 @@ RULES = (
 SCOPED_RULES = RULES + "; scoped-polarity-v1"
 LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v7"
 PROPOSITION_RULES = RULES + "; lifecycle-v7; explicit-propositions-v1"
-_KNOWN_RULES = (RULES, SCOPED_RULES, LIFECYCLE_RULES, PROPOSITION_RULES)
+WINDOW_RULES = PROPOSITION_RULES + "; scoped-window-v1"
+_KNOWN_RULES = (WINDOW_RULES, RULES, SCOPED_RULES, LIFECYCLE_RULES, PROPOSITION_RULES)
 DEFAULT_POLICY = Path(__file__).with_name("policies") / "m3-v1.json"
-MINILM_ANSWER_POLICY = DEFAULT_POLICY.with_name("minilm-v1-answers.json")
+MINILM_ANSWER_POLICY = DEFAULT_POLICY.with_name("minilm-windows.json")
 
 
 def digest_json(data: object) -> str:
@@ -169,6 +171,7 @@ class DecisionSignals:
     polarity_conflicts: int
     supported_facets: tuple[str, ...]
     missing_requirements: tuple[str, ...]
+    windows: dict[str, Window] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

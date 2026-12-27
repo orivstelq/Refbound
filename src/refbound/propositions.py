@@ -141,6 +141,24 @@ def _polarity(aux: str, body: str, statement: str) -> bool | None:
             if asserted != aux:
                 continue
             predicate = rest[1:]
+            # A count and elapsed time are distinct dimensions. Only infer
+            # this for a single explicit property, never from nearby numbers.
+            if (
+                query[i : i + 2] == ["measured", "in"]
+                and len(query) == i + 3
+                and query[-1] in {"seconds", "minutes", "hours", "milliseconds"}
+                and (
+                    predicate
+                    in (["attempt", "count"], ["retry", "count"], ["number", "of", "attempts"])
+                    or (
+                        len(predicate) == 2
+                        and predicate[-1] == "attempts"
+                        and predicate[0].isdigit()
+                    )
+                )
+            ):
+                matches.add(False)
+                continue
             # Same scalar property and unit, different explicit value.
             # Never infer a negative from a value found under another subject.
             if (

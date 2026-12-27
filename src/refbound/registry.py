@@ -1,6 +1,6 @@
 """Curated, exact local corpus entries. No remote source is executed."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +24,7 @@ class Library:
     package: str
     repository: str
     license: str
-    releases: tuple[Release, Release]
+    releases: tuple[Release, ...]
     exclusions: str
     api_import: str | None = None
     api_symbol: str | None = None
@@ -409,6 +409,26 @@ LIBRARIES = (
 )
 
 
+# Preserve the original evaluation pairs. These additional pins were selected
+# from the comparator's advertised versions, before relevance scoring.
+_EXTRA = {
+    "requests": ("2.32.0", "v2.32.0", "d6ebc4a2f1f68b7e355fb7e4dd5ffc0845547f9f"),
+    "pytest": ("8.3.4", "8.3.4", "53f8b4e634c5066c4f797a87b20060edbb086240"),
+    "flask": ("3.0.0", "3.0.0", "735a4701d6d5e848241e7d7535db898efb62d400"),
+}
+
+
+def _expanded(library: Library) -> Library:
+    if library.package not in _EXTRA:
+        return library
+    version, tag, commit = _EXTRA[library.package]
+    extra = replace(library.releases[0], version=version, tag=tag, commit=commit)
+    return replace(library, releases=(*library.releases, extra))
+
+
+CATALOGUE = tuple(map(_expanded, LIBRARIES))
+
+
 def catalogue(package: str | None = None) -> dict[str, Any]:
     canonical = exact_version(package, "0").package if package is not None else None
     return {
@@ -423,7 +443,7 @@ def catalogue(package: str | None = None) -> dict[str, Any]:
                     else ["lexical-search", "citation-replay"]
                 ),
             }
-            for library in LIBRARIES
+            for library in CATALOGUE
             if canonical in (None, library.package)
         ],
     }
@@ -431,7 +451,7 @@ def catalogue(package: str | None = None) -> dict[str, Any]:
 
 def get_release(package: str, version: str) -> tuple[Library, Release]:
     pin = exact_version(package, version)
-    for library in LIBRARIES:
+    for library in CATALOGUE:
         if library.package == pin.package:
             for release in library.releases:
                 if exact_version(package, release.version).version_key == pin.version_key:

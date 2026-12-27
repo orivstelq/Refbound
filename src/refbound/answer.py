@@ -31,6 +31,8 @@ from refbound.resolution import Diagnostic, resolve_version
 from refbound.retrieval import QueryResult, Trace, TrustRun
 from refbound.signals import facets, warnings
 from refbound.store import Binding, Citation, verify_citation
+from refbound.support import exclusive, responsive
+from refbound.windows import callable_name, windows
 
 
 @dataclass(frozen=True)
@@ -206,6 +208,42 @@ def answer_from_query(
             outcomes[facet] = proposition.stance
         elif conflict:
             answers[facet] = None
+    for facet, window in signals.windows.items():
+        for key, source in sources.items():
+            if source.reference and source.reference.chunk_sha256 == window.parent:
+                try:
+                    if facet not in signals.supported_facets or not responsive(
+                        facet, source, window
+                    ):
+                        raise ValueError("invalid responsive window")
+                    if window.kind == "call":
+                        method = callable_name(facet, source)
+                        if not method or (window.start, window.end) != (
+                            source.start_byte,
+                            source.end_byte,
+                        ):
+                            raise ValueError("invalid source method")
+                        text = method
+                    else:
+                        if window not in windows(window.parent, source):
+                            raise ValueError("incomplete source unit")
+                        text = " ".join(window.read(source).split())
+                        # A trailing introduction or rhetorical question is not a claim.
+                        if text.endswith(("?", ":")) and ". " in text:
+                            body, _, last = text.rpartition(". ")
+                            if last.endswith("?") or last.lower().startswith(
+                                ("you can ", "the following ", "the logic ")
+                            ):
+                                text = body + "."
+                        if exclusive(facet, text):
+                            outcomes[facet] = "negative"
+                            text = "No. " + text
+                except ValueError as error:
+                    return answer.failure("RETRIEVAL_UNAVAILABLE", "PROVENANCE_INVALID", str(error))
+                answers[facet] = Claim(text, key)
+                break
+        else:
+            return answer.failure("RETRIEVAL_UNAVAILABLE", "PROVENANCE_INVALID", "missing parent")
     remaining = tuple(
         f
         for f in signals.supported_facets

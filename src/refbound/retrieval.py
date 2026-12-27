@@ -16,6 +16,7 @@ from refbound.policy import (
     LIFECYCLE_RULES,
     PROPOSITION_RULES,
     SCOPED_RULES,
+    WINDOW_RULES,
     Calibration,
     DecisionSignals,
     decide,
@@ -37,6 +38,7 @@ from refbound.resolution import Diagnostic, resolve_version
 from refbound.scoped_bm25 import ScopeBudgetExceeded, scoped_matches
 from refbound.signals import candidate_signals, facets, reranker_input, warnings
 from refbound.store import Binding, Citation, citations, lookup_version
+from refbound.support import contextual_decision
 from refbound.vectors import (
     Representation,
     find_representation,
@@ -375,7 +377,9 @@ def query(
                     channels["dense"] = dense_matches(
                         db, scope, rep_id, count, embedded.vector, settings
                     )
-            if mode == "bm25-scoped":
+            if mode == "bm25-scoped" or (
+                mode == "hybrid" and (trust is None or trust.settings.profile == "minilm-v1")
+            ):
                 channels["bm25"] = scoped_matches(db, scope.snapshot_id, expression, candidate_cap)
             elif mode != "dense":
                 channels["bm25"] = bm25_matches(
@@ -393,7 +397,10 @@ def query(
                     "retrieval",
                     {"channels": channels, "fused": fused, "rerank_pool_size": pool_size},
                 )
-            check_history = trust is not None and any(status_question(f) for f in facets(question))
+            check_history = trust is not None and (
+                trust.settings.profile == "minilm-v1"
+                or any(status_question(f) for f in facets(question))
+            )
             for rank, item in enumerate(fused[:pool_size], start=1):
                 try:
                     count, sources = citations(
@@ -523,13 +530,29 @@ def _trust_result(
         limit,
         scoped_sources=(
             {item.candidate_id: item.occurrences[0] for item in reranked}
-            if policy.decision_rules in (SCOPED_RULES, LIFECYCLE_RULES, PROPOSITION_RULES)
+            if policy.decision_rules
+            in (SCOPED_RULES, LIFECYCLE_RULES, PROPOSITION_RULES, WINDOW_RULES)
             else None
         ),
-        resolve_lifecycle=policy.decision_rules in (LIFECYCLE_RULES, PROPOSITION_RULES),
-        resolve_propositions=policy.decision_rules == PROPOSITION_RULES,
+        resolve_lifecycle=policy.decision_rules
+        in (LIFECYCLE_RULES, PROPOSITION_RULES, WINDOW_RULES),
+        resolve_propositions=policy.decision_rules in (PROPOSITION_RULES, WINDOW_RULES),
         trace=trust.trace,
     )
+    if policy.decision_rules == WINDOW_RULES:
+        try:
+            decision = contextual_decision(
+                decision,
+                rows,
+                {item.candidate_id: item.occurrences[0] for item in reranked},
+                parts,
+                trust.score,
+                limit,
+                started + trust.settings.time_budget_seconds,
+                trust.trace,
+            )
+        except RefboundError as error:
+            return _trust_failure(result, "RERANKER_UNAVAILABLE", str(error))
     accepted_items = (item for item in reranked if item.candidate_id in decision.accepted)
     accepted = tuple(
         replace(

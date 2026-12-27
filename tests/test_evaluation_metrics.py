@@ -1,8 +1,11 @@
 from dataclasses import asdict, replace
 from math import log2
 from pathlib import Path
+from typing import Any
 
 import pytest
+
+from refbound.store import Citation
 
 
 def test_canonical_rank_metrics_and_duplicate_anchors(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,3 +88,108 @@ def test_demo_and_topic_groups_are_excluded(monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(ValueError, match="duplicate question"):
         check_isolation([case, replace(case, id="r2")], [], [])
     check_isolation([replace(case, anchors=(replace(span, start=40),))], [], demo_spans(browser))
+
+
+def test_semantic_windows_keep_full_parent_for_verification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "probes"))
+    import semantic_answers
+
+    quote = ("Unicode café reference note. " * 48).rstrip() + "\r\n\r\n"
+    statement = "The cache timeout is 15 seconds."
+    quote += statement + "\r\n\r\n"
+    quote += ("The cache remains disabled during recovery. " * 31).rstrip() + "\r\n"
+    citation = Citation("guide.md", "f" * 64, (), 0, len(quote.encode()), 1, 5, quote)
+    question = "What is the cache timeout?"
+    case = {"question": question, "package": "example", "version": "1.0"}
+    start, end = semantic_answers.source_window(question, citation)
+    assert quote.encode()[start:end].decode() == statement + "\r\n"
+    assert semantic_answers.source_window(
+        question, replace(citation, source_path="migration.rst")
+    ) == (0, len(quote.encode()))
+
+    model_inputs: list[dict[str, Any]] = []
+
+    def complete(
+        port: int, system: str, data: dict[str, Any], schema: object
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        model_inputs.append(data)
+        if system == semantic_answers.VERIFY:
+            return {"supported": [True]}, {}
+        return {"answers": [{"sources": [1], "answer": statement}]}, {}
+
+    monkeypatch.setattr(semantic_answers, "complete", complete)
+    result = semantic_answers.analyze(0, case, (citation,), excerpt=True, windowed=True)
+    assert result["supported"] == [True]
+    assert model_inputs[0]["passages"][1]["text"] == statement + "\r\n"
+    assert model_inputs[1]["claims"][0]["sources"][0]["text"] == quote
+
+
+def test_semantic_excerpt_rejects_unquoted_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "probes"))
+    import semantic_answers
+
+    quote = "The idle timeout is 15 seconds."
+    citation = Citation("guide.md", "f" * 64, (), 0, len(quote), 1, 1, quote)
+    case = {"question": "What is the idle timeout?", "package": "example", "version": "1.0"}
+
+    def complete(
+        port: int, system: str, data: object, schema: object
+    ) -> tuple[object, dict[str, Any]]:
+        assert system != semantic_answers.VERIFY
+        return {"answers": [{"sources": [1], "answer": "The idle timeout is 30 seconds."}]}, {}
+
+    monkeypatch.setattr(semantic_answers, "complete", complete)
+    result = semantic_answers.analyze(0, case, (citation,), excerpt=True, windowed=False)
+    assert result["rejected_nonverbatim"] == [0]
+    assert result["supported"] == [False]
+
+
+def test_valid_citation_is_not_semantic_credit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "probes"))
+    from qualification_metrics import semantic_credit
+
+    flags = dict(
+        emitted=True,
+        replayed=True,
+        entailed=True,
+        responsive=True,
+        complete=True,
+        missing_identified=False,
+    )
+    assert semantic_credit("negative", "SUFFICIENT_EVIDENCE", **flags)
+    for key in ("replayed", "entailed", "responsive", "complete"):
+        assert not semantic_credit("full", "SUFFICIENT_EVIDENCE", **{**flags, key: False})
+    assert not semantic_credit("partial", "PARTIAL_EVIDENCE", **flags)
+    assert not semantic_credit(
+        "partial", "SUFFICIENT_EVIDENCE", **{**flags, "missing_identified": True}
+    )
+    assert not semantic_credit("none", "GENERATION_UNAVAILABLE", **{**flags, "emitted": False})
+    assert not semantic_credit(
+        "unavailable", "INSUFFICIENT_EVIDENCE", **{**flags, "emitted": False}
+    )
+
+
+def test_bootstrap_keeps_pairs_and_absolute_floor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "probes"))
+    from qualification_metrics import Pair, comparison
+
+    rows = [
+        Pair(
+            str(i),
+            str(i // 2),
+            str(i // 10),
+            "negative" if i < 12 else "partial" if i < 22 else "full",
+            i < 41,
+            i < 41,
+        )
+        for i in range(60)
+    ]
+    pins = {(str(i), v) for i in range(6) for v in ("1", "2")}
+    report = comparison(rows, pins)
+    assert report["lower"] == 0 and not report["passed"]
+    with pytest.raises(ValueError):
+        comparison(rows[:-1], pins)
+    with pytest.raises(ValueError):
+        comparison(rows, {("1", "1")})

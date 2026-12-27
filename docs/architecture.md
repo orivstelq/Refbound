@@ -30,3 +30,10 @@ flowchart LR
 The caller check shares one read transaction across exact version bindings, API inventories and individual declaration lookups. It deduplicates verified declarations by dotted symbol and uses argument counts and names as inputs. The separate opt-in snapshot lexical search reads exact-snapshot rows and builds a bounded scratch FTS table. The database schema remains at version 2 and older Markdown-only indexes can still be opened.
 
 The browser demo performs lexical ranking over a bundled HTTPX and Flask corpus exported by the [corpus probe](../probes/site_corpus.py). Upgrade examples are CLI recordings with verified citations, exported by the [recording probe](../probes/site_demo.py). The site has no access to the local index, model runtime, MCP server, or private evaluation artifacts.
+
+The v1.1 MiniLM hybrid path builds its lexical ranks from a bounded
+snapshot-specific FTS table. The original BM25 reporting mode retains
+its documented corpus-wide statistics. A second bounded ranking pass
+can select contextual source windows for individual facets. Selection
+points back to a verified parent and exact source bytes. The CLI repeats
+the boundary and responsiveness checks after citation replay.
