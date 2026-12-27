@@ -304,10 +304,29 @@ def _parameters(name: str, old: tuple[Parameter, ...], new: tuple[Parameter, ...
             keyword = b.kind in _KEY or b.kind == "var_keyword"
             loses_position = old_position and not positional
             loses_keyword = old_keyword and not keyword
-            rejected = (loses_keyword and not have_kwargs) or (
-                loses_position
-                and not have_args
-                and (a.kind == "var_positional" or len(old_positions) > len(new_positions))
+            # A keyword caught by **kwargs cannot fill a required positional-only
+            # slot. Conversely, widening a parameter can make a previously
+            # legal positional argument plus keyword bind the same slot twice.
+            duplicate = b.kind == "positional_or_keyword" and (
+                (a.kind == "positional_only" and any(p.kind == "var_keyword" for p in old))
+                or (a.kind == "keyword_only" and any(p.kind == "var_positional" for p in old))
+            )
+            rejected = (
+                duplicate
+                or (loses_keyword and (not have_kwargs or b.required))
+                or (
+                    loses_position
+                    and (
+                        b.required
+                        or (
+                            not have_args
+                            and (
+                                a.kind == "var_positional"
+                                or len(old_positions) > len(new_positions)
+                            )
+                        )
+                    )
+                )
             )
             if rejected:
                 impact, basis = "BREAKING", "a previously supported argument form no longer binds"

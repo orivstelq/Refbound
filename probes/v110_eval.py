@@ -273,6 +273,28 @@ def scope_ok(scope: Any, case: dict[str, Any]) -> bool:
     ).matches(asdict(scope))
 
 
+def expected_changes(case: dict[str, Any]) -> list[tuple[str, str]]:
+    """A rename can have both an addition and a removal. Require the exact set."""
+    primary = [case["label"], case["impact"]]
+    pairs = case.get("expected_changes", [primary])
+    if (
+        not isinstance(pairs, list)
+        or not pairs
+        or pairs[0] != primary
+        or any(
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or not all(isinstance(value, str) and value.strip() for value in pair)
+            for pair in pairs
+        )
+    ):
+        raise ValueError("invalid expected structural changes")
+    changes = sorted({(label, impact) for label, impact in pairs})
+    if len(changes) != len(pairs):
+        raise ValueError("duplicate expected structural changes")
+    return changes
+
+
 def structural(db: Path, case: dict[str, Any]) -> dict[str, Any]:
     package, symbol = case["package"], case["symbol"]
     old, new = case["old"], case["new"]
@@ -303,7 +325,7 @@ def structural(db: Path, case: dict[str, Any]) -> dict[str, Any]:
         "symbol": symbol,
         "changes": changes,
         "findings": findings,
-        "changes_correct": changes == [(case["label"], case["impact"])],
+        "changes_correct": changes == expected_changes(case),
         "call_correct": findings == [(symbol, 2, before, after, verdict)],
         "endpoint_status": [compared.before.status, compared.after.status],
         "scope_ok": all(

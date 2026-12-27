@@ -154,3 +154,84 @@ def test_time_order_requires_a_statement_about_order() -> None:
         parent,
         next(windows("doc", parent)),
     )
+
+
+def test_complete_ordered_list_includes_conditions_and_context() -> None:
+    parent = source(
+        "The callback accepts three arguments:\n\n"
+        "1. the owner\n2. the label\n3. the payload\n\n"
+        "These are positional arguments.\n\nA separate topic.\n"
+    )
+    units = list(windows("doc", parent))
+    for part in units[:4]:
+        text = part.read(parent)
+        assert text.startswith("The callback") and "3. the payload" in text
+        assert "These are positional" in text and "separate topic" not in text
+
+
+def test_documented_consequences_stay_with_their_subject() -> None:
+    from refbound.support import consequence
+
+    question = "Why avoid storing duplicate cache records"
+    assert consequence(question, "Storing duplicate cache records makes lookups slower.")
+    assert not consequence(
+        question, "Duplicate cache records exist. A storm causes slower lookups."
+    )
+    assert not consequence(question, "Logging is disabled because disk space is limited.")
+
+
+def test_two_events_must_be_about_the_same_operation() -> None:
+    question = "Does file upload keep running after a helper raises UploadError"
+    unrelated = source("Background tasks run after a helper raises UploadError.")
+    assert not responsive(question, unrelated, next(windows("doc", unrelated)))
+    related = source("If a helper raises UploadError, the file upload will stop immediately.")
+    assert responsive(question, related, next(windows("doc", related)))
+
+
+def test_restructuredtext_example_stays_bound_to_intro_and_out_of_prose() -> None:
+    parent = source(
+        "Use the parser to split a record:\n\n"
+        ".. code-block:: python\n\n"
+        "    value = parse(record)\n\n"
+        "    # The parser defaults to 8 fields.\n\n"
+        "A separate paragraph.\n"
+    )
+    example, paragraph = windows("one", parent)
+    assert example.kind == "example" and "    value = parse(record)" in example.read(parent)
+    assert paragraph.read(parent) == "A separate paragraph.\n"
+    assert not responsive("Does the parser default to 8 fields", parent, example)
+
+
+def test_dotted_property_is_not_a_mention_of_its_parent_type() -> None:
+    question = "What is the type of Client.response"
+    parent = source("The response type of the Client is always text.")
+    assert not responsive(question, parent, next(windows("doc", parent)))
+    exact = source("The Client.response property is always set to a byte string.")
+    assert responsive(question, exact, next(windows("doc", exact)))
+
+
+def test_scoped_reranking_records_distinct_policy_fingerprint() -> None:
+    from refbound.policy import MINILM_ANSWER_POLICY, load_policy, retrieval_fingerprint
+    from refbound.ranking import RetrievalSettings
+    from refbound.reranker import RerankSettings
+
+    ranker = RerankSettings(profile="minilm-v1")
+    settings = RetrievalSettings()
+    active = load_policy(MINILM_ANSWER_POLICY)
+    assert active.retrieval_fingerprint == retrieval_fingerprint(
+        "hybrid", settings, ranker, True, contextual=True
+    )
+    assert active.retrieval_fingerprint != retrieval_fingerprint("hybrid", settings, ranker, True)
+
+
+def test_condition_value_cannot_be_borrowed_from_an_opposing_setting() -> None:
+    from refbound.support import facet_context
+
+    parts = ("With lazy=True, when is input read", "Who releases the handle")
+    context = facet_context(parts[1], parts)
+    assert context == "With lazy=True, Who releases the handle"
+    other = source("When using lazy=False the library releases the handle automatically.")
+    assert not responsive(context, other, next(windows("doc", other)))
+    same = source("When using lazy=True the application must release the handle manually.")
+    assert responsive(context, same, next(windows("doc", same)))
+    assert facet_context("Where is lazy=False defined", parts) == "Where is lazy=False defined"

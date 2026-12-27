@@ -176,3 +176,20 @@ It does not import a project or run a Sphinx build. Generated references,
 nested directives and split declarations may provide too little context.
 Fenced examples are preserved with their introductory prose. An example
 literal alone cannot satisfy the prose checks.
+
+The third revision keeps the complete numbered list when a lead-in
+introduces several arguments or steps. It preserves the original
+indentation in fenced examples and supported RST code blocks. If the
+first question specifies a setting such as `With lazy=True,`, a short
+dependent question can inherit it. The second pass checks the stated
+value in prose. A member written as an unqualified call can match a
+qualified name when its owner is explicitly in the heading. Timing
+questions require support for both events. Some consequences can answer
+a reason request when the source identifies the action and effect.
+
+For this MiniLM policy, the model rank and final rank can differ. When
+the model read only a prefix of a passage, its parent ranking adds
+`6 / (1 + rank)` for a one-based scoped BM25 rank, or zero if absent.
+Only the parent order changes. The original scores still determine the
+calibrated margin, and a truncated model input cannot verify a claim.
+The policy and retrieval fingerprints identify this configuration.

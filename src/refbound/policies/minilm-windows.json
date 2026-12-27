@@ -1,13 +1,13 @@
 {
   "calibration_digest": "d08e4a6090684baf28240d42b5b88e84c1ceee598b08a2ad104cf2318832873d",
-  "decision_rules": "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1; lifecycle-v7; explicit-propositions-v1; scoped-window-v2",
+  "decision_rules": "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1; lifecycle-v7; explicit-propositions-v1; scoped-window-v3",
   "embedding_fingerprint": "4f5c4f8e43017cb4f382d026e4053e48825967f2af200774fe88a35af825b102",
   "feature_version": "source-signals-v2",
   "policy_schema_version": 1,
   "reranker_artifact": "cross-encoder/ms-marco-MiniLM-L6-v2",
   "reranker_fingerprint": "e9b47367657795e7a06888f05a881b95d5b5b4d803e6e107b834a37af055ae57",
   "reranker_revision": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
-  "retrieval_fingerprint": "29bef7c0a3631e5851093acf229ea45d6fca0dd28142a10516afa52ff8138a40",
+  "retrieval_fingerprint": "a89b168df5959c9003e85fa0e44c8304d1a85ead559892dd9c2f681cc07fbcec",
   "sample_counts": {
     "full": 30,
     "none": 6,

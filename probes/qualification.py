@@ -24,6 +24,7 @@ from v110_eval import (
     anchor,
     audit_isolation,
     dump,
+    expected_changes,
     structural,
 )
 
@@ -60,6 +61,7 @@ def validate(manifest: dict[str, Any], corpus: Path, development: Path) -> None:
     if found != expected:
         raise ValueError("missing registry coverage")
     for task in manifest["structural"]:
+        expected_changes(task)
         for side in ("old", "new"):
             lib, rel = get_release(task["package"], task[side])
             ref = task[side + "_anchor"]

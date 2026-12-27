@@ -64,6 +64,8 @@ _DECLARATION = re.compile(
 )
 _FIELDS = re.compile(rb"(?m)^ +:(?:raises?|except|returns?|rtype|param(?:eter)?)(?: [^:\n]+)?:")
 _DEPENDENT = re.compile(rb"(?i)^\s*(?:this|these|those|it|they|in that case|for example)\b")
+_EXAMPLE = re.compile(rb"^\.\. (?:code-block|code|sourcecode)::(?:[ \t]+[\w+-]+)?[ \t]*\r?\n?$")
+_ENUMERATED = re.compile(rb"^\s*\d+[.)] ")
 
 
 def _fields(raw: bytes, start: int, end: int) -> Iterator[tuple[int, int]]:
@@ -74,14 +76,29 @@ def _fields(raw: bytes, start: int, end: int) -> Iterator[tuple[int, int]]:
             yield left, right
 
 
+def _introduces(text: bytes) -> bool:
+    return text.rstrip().endswith(b":") and not text.rstrip().endswith(b":::")
+
+
 def windows(parent: str, source: Citation, *, sentences: bool = False) -> Iterator[Window]:
     raw = source.quote.encode()
     blocks = list(_blocks(raw))
     if len(blocks) > 256:
         return
     subject = ""
+    example_end = 0
     for i, (left, right, kind) in enumerate(blocks):
         text = raw[left:right]
+        # Sphinx examples are data. A literal in a code block must never
+        # become a freestanding factual paragraph.
+        if left < example_end:
+            continue
+        if _EXAMPLE.match(text):
+            for a, b, _ in blocks[i + 1 :]:
+                if raw[a : a + 1] not in (b" ", b"\t"):
+                    break
+                example_end = b
+            continue
         if _SECTION.search(text):
             kind = "table"
         if sentences and kind == "paragraph":
@@ -117,11 +134,28 @@ def windows(parent: str, source: Citation, *, sentences: bool = False) -> Iterat
         # share one window. Never shorten an oversized block to fit a model.
         if i and kind in {"code", "entry"}:
             prev = blocks[i - 1]
-            if raw[prev[0] : prev[1]].rstrip().endswith(b":"):
+            if _introduces(raw[prev[0] : prev[1]]):
                 left = prev[0]
+        # An ordered list is one response unit. A prefix describing just
+        # the first argument is not a complete answer about a signature.
+        ordered = bool(_ENUMERATED.match(text))
+        if ordered:
+            j = i
+            while j and _ENUMERATED.match(raw[blocks[j - 1][0] : blocks[j - 1][1]]):
+                j -= 1
+            left = blocks[j][0]
+            if j and _introduces(raw[blocks[j - 1][0] : blocks[j - 1][1]]):
+                left = blocks[j - 1][0]
         for a, b, k in blocks[i + 1 :]:
+            if _ENUMERATED.match(raw[a:b]) and (ordered or _introduces(raw[left:right])):
+                ordered = True
+                right = b
+                continue
+            if ordered and _DEPENDENT.match(raw[a:b]):
+                right = b
+                break
             if _FOLLOW.match(raw[a:b]) or (
-                raw[left:right].rstrip().endswith(b":")
+                _introduces(raw[left:right])
                 and (k in {"code", "entry"} or raw[a:b].startswith(b"    "))
             ):
                 right = b
@@ -131,6 +165,14 @@ def windows(parent: str, source: Citation, *, sentences: bool = False) -> Iterat
             a, b, previous_kind = blocks[i - 1]
             if previous_kind == "paragraph" and not raw[a:b].startswith(b".. "):
                 left = a
+        if _introduces(raw[left:right]) and i + 2 < len(blocks):
+            a, b, _ = blocks[i + 1]
+            if _EXAMPLE.match(raw[a:b]):
+                for c, e, _ in blocks[i + 2 :]:
+                    if raw[c : c + 1] not in (b" ", b"\t"):
+                        break
+                    right = e
+                    kind = "example"
         if right - left <= 1800:
             yield Window(parent, source.start_byte + left, source.start_byte + right, kind)
 
@@ -141,6 +183,14 @@ def terms(text: str) -> frozenset[str]:
     text = re.sub(r"(?i)\b(?:helper|utility)\b", "helper", text)
     text = re.sub(r"(?i)\b(?:errors?|exceptions?|raises?|raised|raising)\b", "exception", text)
     text = re.sub(r"(?i)\b(?:returns?|returning|returned)\b", "return", text)
+    text = re.sub(r"(?i)\bdictionar(?:ies|y)\b", "dicts", text)
+    text = re.sub(r"(?i)\b(?:cached?|caching)\b", "cache", text)
+    text = re.sub(r"(?i)\b(?:validate[sd]?|validating|validation)\b", "validate", text)
+    text = re.sub(r"(?i)\b(?:inherited|inherits|inheriting)\b", "inherit", text)
+    text = re.sub(r"(?i)\b(?:discards?|discarding|throw away|dispose of)\b", "discard", text)
+    text = re.sub(
+        r"(?i)\b(?:releases|released|releasing|release (?=the |an? ))\b", "relinquish ", text
+    )
     return _terms(text)
 
 
@@ -149,8 +199,12 @@ def shortlist(facet: str, sources: dict[str, Citation], *, sentences: bool = Fal
     proposals = []
     for parent, source in sources.items():
         scored = []
+        seen = set()
         context = terms(heading_context(source))
         for w in windows(parent, source, sentences=sentences):
+            if (w.start, w.end) in seen:
+                continue
+            seen.add((w.start, w.end))
             text = w.read(source)
             matches = terms(text + " " + w.subject) & wanted
             if not matches or len(text.strip()) < 14:

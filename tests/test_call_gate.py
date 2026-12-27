@@ -229,3 +229,36 @@ def lookup(key): pass
             else:
                 actual.append("binds")
         assert (finding.before, finding.after) == tuple(actual), expression
+
+
+def test_variadic_binding_can_break_even_when_a_parameter_widens(tmp_path: Path) -> None:
+    from refbound.api_compare import compare
+
+    repo, module, db = _repo(
+        tmp_path,
+        b"def accept(value, /, **options): pass\n"
+        b"def tail(*values, mode): pass\n"
+        b"def required(name, **options): pass\n"
+        b"def optional(name=None, **options): pass\n",
+    )
+    _bind(db, repo, commit(repo, "initial"), "1")
+    _build(db, repo)
+    (module / "__init__.py").write_text(
+        "def accept(value, **options): pass\n"
+        "def tail(mode, *values): pass\n"
+        "def required(name, /, **options): pass\n"
+        "def optional(name=None, /, **options): pass\n"
+    )
+    _bind(db, repo, commit(repo, "new conventions"), "2")
+    _build(db, repo, "2")
+    source = (
+        b"import demo\ndemo.accept(1, value=2)\ndemo.tail(1, mode=2)\n"
+        b"demo.required(name=2)\ndemo.optional(name=2)\n"
+    )
+    findings = check_calls(db, _DIST, "1", "2", "demo", source).findings
+    assert [f.verdict for f in findings] == ["breaking"] * 3 + ["binds-both"]
+    for f in findings:
+        assert f.call.symbol
+        diff = compare(db, _DIST, "1", "2", f.call.symbol)
+        expected = "BREAKING" if f.verdict == "breaking" else "POTENTIALLY_BREAKING"
+        assert [(c.label, c.impact) for c in diff.changes] == [("PARAMETER_KIND_CHANGED", expected)]

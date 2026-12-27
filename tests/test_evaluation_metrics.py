@@ -193,3 +193,24 @@ def test_bootstrap_keeps_pairs_and_absolute_floor(monkeypatch: pytest.MonkeyPatc
         comparison(rows[:-1], pins)
     with pytest.raises(ValueError):
         comparison(rows, {("1", "1")})
+
+
+def test_compound_declaration_changes_need_every_distinct_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "probes"))
+    from v110_eval import expected_changes
+
+    case: dict[str, Any] = {"label": "PARAMETER_REMOVED", "impact": "BREAKING"}
+    assert expected_changes(case) == [("PARAMETER_REMOVED", "BREAKING")]
+    removal = ["PARAMETER_REMOVED", "BREAKING"]
+    addition = ["PARAMETER_ADDED", "BREAKING"]
+    case["expected_changes"] = [removal, addition]
+    assert expected_changes(case) == [
+        ("PARAMETER_ADDED", "BREAKING"),
+        ("PARAMETER_REMOVED", "BREAKING"),
+    ]
+    for invalid in ([], [removal, removal], [addition], [removal, "bad"]):
+        case["expected_changes"] = invalid
+        with pytest.raises(ValueError):
+            expected_changes(case)

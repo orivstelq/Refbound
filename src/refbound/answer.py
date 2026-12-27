@@ -31,7 +31,7 @@ from refbound.resolution import Diagnostic, resolve_version
 from refbound.retrieval import QueryResult, Trace, TrustRun
 from refbound.signals import facets, warnings
 from refbound.store import Binding, Citation, verify_citation
-from refbound.support import exclusive, responsive
+from refbound.support import exclusive, facet_context, responsive
 from refbound.windows import callable_name, windows
 
 
@@ -213,7 +213,7 @@ def answer_from_query(
             if source.reference and source.reference.chunk_sha256 == window.parent:
                 try:
                     if facet not in signals.supported_facets or not responsive(
-                        facet, source, window
+                        facet_context(facet, facets(question)), source, window
                     ):
                         raise ValueError("invalid responsive window")
                     if window.kind == "call":
@@ -229,7 +229,7 @@ def answer_from_query(
                             raise ValueError("incomplete source unit")
                         raw_window = window.read(source)
                         text = " ".join(raw_window.split())
-                        if "```" in raw_window:
+                        if window.kind == "example" or "```" in raw_window:
                             # Do not flatten indentation or turn a sample
                             # into a statement of fact.
                             text = raw_window.strip()
@@ -355,7 +355,9 @@ def _display(text: str) -> str:
 def render(answer: Answer) -> str:
     lines = []
     for claim in answer.claims:
-        if "```" in claim.text:
+        if "```" in claim.text or any(
+            marker in claim.text for marker in (".. code-block::", ".. code::", ".. sourcecode::")
+        ):
             lines.append(f"[{claim.citation_id}]")
             lines.extend("    " + _display(line) for line in claim.text.splitlines())
         elif "\n" in claim.text:

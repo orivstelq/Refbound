@@ -25,7 +25,7 @@ RULES = (
 SCOPED_RULES = RULES + "; scoped-polarity-v1"
 LIFECYCLE_RULES = SCOPED_RULES + "; lifecycle-v7"
 PROPOSITION_RULES = RULES + "; lifecycle-v7; explicit-propositions-v1"
-WINDOW_RULES = PROPOSITION_RULES + "; scoped-window-v2"
+WINDOW_RULES = PROPOSITION_RULES + "; scoped-window-v3"
 _KNOWN_RULES = (WINDOW_RULES, RULES, SCOPED_RULES, LIFECYCLE_RULES, PROPOSITION_RULES)
 DEFAULT_POLICY = Path(__file__).with_name("policies") / "m3-v1.json"
 MINILM_ANSWER_POLICY = DEFAULT_POLICY.with_name("minilm-windows.json")
@@ -38,7 +38,12 @@ def digest_json(data: object) -> str:
 
 
 def retrieval_fingerprint(
-    mode: str, settings: RetrievalSettings, reranking: RerankSettings, include_symbols: bool
+    mode: str,
+    settings: RetrievalSettings,
+    reranking: RerankSettings,
+    include_symbols: bool,
+    *,
+    contextual: bool = False,
 ) -> str:
     parameters = asdict(reranking)
     if reranking.profile == "m3-v1":
@@ -50,7 +55,11 @@ def retrieval_fingerprint(
             "retrieval": asdict(settings),
             "reranker": parameters,
             "include_symbols": include_symbols,
-            "candidate_assembly": "rrf-prefix-first-verified-citation-v1",
+            "candidate_assembly": (
+                "scoped-rrf-minilm-truncated-bm25-6-v1"
+                if contextual
+                else "rrf-prefix-first-verified-citation-v1"
+            ),
         }
     )
 

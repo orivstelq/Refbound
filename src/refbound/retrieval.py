@@ -483,7 +483,13 @@ def _trust_result(
             require_compatible(
                 policy,
                 baseline.representation_fingerprint or "",
-                retrieval_fingerprint(baseline.mode, settings, trust.settings, include_symbols),
+                retrieval_fingerprint(
+                    baseline.mode,
+                    settings,
+                    trust.settings,
+                    include_symbols,
+                    contextual=policy.decision_rules == WINDOW_RULES,
+                ),
                 trust.settings,
             )
             result = replace(
@@ -497,6 +503,14 @@ def _trust_result(
         reranked, relevance = _rerank(question, baseline.evidence, trust)
     except RefboundError as error:
         return _trust_failure(result, "RERANKER_UNAVAILABLE", str(error))
+    if policy and policy.decision_rules == WINDOW_RULES:
+        # Keep raw model scores and ranks for the calibrated margin. The
+        # final order governs both retrieval and the parent selection pool.
+        reranked = tuple(
+            replace(item, final_rank=i)
+            for i, item in enumerate(sorted(reranked, key=_context_rank), 1)
+        )
+        relevance = tuple(relevance[item.reranker.rank - 1] for item in reranked if item.reranker)
     if trust.trace is not None:
         trust.trace("reranking", {"seconds": monotonic() - started, "candidates": reranked})
     if policy is None:
@@ -521,7 +535,7 @@ def _trust_result(
     ]
     hints = query_symbols(question, None) - ({symbol} if symbol else set())
     decision = decide(
-        rows,
+        sorted(rows, key=lambda row: -row.relevance.score),
         parts,
         symbol,
         hints,
@@ -619,6 +633,15 @@ def _rerank(
             )
         )
     return tuple(items), tuple(score for _, score in ranked)
+
+
+def _context_rank(item: Evidence) -> tuple[float, int]:
+    """Back off to scoped lexical rank when the model saw only a prefix."""
+    match = item.reranker
+    assert match is not None
+    lexical = item.components.get("bm25")
+    bonus = 6.0 / (1 + lexical.rank) if lexical and match.passage_truncated else 0.0
+    return -(match.score + bonus), match.rank
 
 
 def _trust_failure(result: QueryResult, code: str, reason: str) -> QueryResult:
