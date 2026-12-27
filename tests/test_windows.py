@@ -113,3 +113,44 @@ def test_additional_registry_pins_preserve_original_pairs() -> None:
     assert sum(len(lib.releases) for lib in CATALOGUE) == 33
     assert all(len(lib.releases) == 2 for lib in LIBRARIES)
     assert get_release("Flask", "3.0")[1].tag == "3.0.0"
+
+
+def test_directive_fields_keep_their_subject_and_exact_continuations() -> None:
+    parent = source(
+        "Conventions for café.\r\n\r\n.. py:function:: load_item(path)\r\n\r\n"
+        "    :param path: The path to load.\r\n"
+        "    :raises ReadError: If the file is damaged\r\n"
+        "        and recovery fails.\r\n\r\n"
+        ".. function:: save_item(path)\r\n\r\n"
+        "    :raises WriteError: If the file is locked.\r\n\r\n"
+        "Outside the directive.\r\n"
+    )
+    units = list(windows("doc", parent))
+    assert [w.subject for w in units] == ["", "load_item", "load_item", "save_item", ""]
+    assert units[2].read(parent).endswith("damaged\r\n        and recovery fails.\r\n")
+    assert replace(units[2], subject="save_item") not in units
+    q = "Which exception does load_item raise if the file is damaged"
+    assert responsive(q, parent, units[2])
+    assert not responsive(q, parent, units[3])
+    assert not responsive(q, parent, units[1])
+
+
+def test_source_code_alone_cannot_establish_a_default() -> None:
+    parent = source("The counter is configured here:\n\n```py\n# The default is 9.\n```\n")
+    assert not responsive("Is the default counter 9", parent, next(windows("doc", parent)))
+
+
+def test_special_methods_are_distinct_predicates() -> None:
+    parent = source("The default method is __repr__ for this class.")
+    assert not responsive(
+        "Is __str__ the default method for this class", parent, next(windows("doc", parent))
+    )
+
+
+def test_time_order_requires_a_statement_about_order() -> None:
+    parent = source("The runner will validate the input on every run.")
+    assert not responsive(
+        "Does the runner validate the input after conversion",
+        parent,
+        next(windows("doc", parent)),
+    )

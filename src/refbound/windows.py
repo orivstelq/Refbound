@@ -14,6 +14,7 @@ class Window:
     start: int
     end: int
     kind: str
+    subject: str = ""
 
     def read(self, source: Citation) -> str:
         if not source.start_byte <= self.start < self.end <= source.end_byte:
@@ -57,11 +58,28 @@ def _blocks(raw: bytes) -> Iterator[tuple[int, int, str]]:
         yield start, offset, kind
 
 
+_DECLARATION = re.compile(
+    rb"^\.\. (?:py:)?(?:function|method|classmethod|staticmethod|class|exception|attribute|data)::"
+    rb"[ \t]+([A-Za-z_]\w*(?:\.\w+)*)\b"
+)
+_FIELDS = re.compile(rb"(?m)^ +:(?:raises?|except|returns?|rtype|param(?:eter)?)(?: [^:\n]+)?:")
+_DEPENDENT = re.compile(rb"(?i)^\s*(?:this|these|those|it|they|in that case|for example)\b")
+
+
+def _fields(raw: bytes, start: int, end: int) -> Iterator[tuple[int, int]]:
+    """Keep continuation lines with their Sphinx field, including exception conditions."""
+    boundaries = [start, *(m.start() for m in _FIELDS.finditer(raw, start, end)), end]
+    for left, right in zip(boundaries, boundaries[1:], strict=False):
+        if raw[left:right].strip():
+            yield left, right
+
+
 def windows(parent: str, source: Citation, *, sentences: bool = False) -> Iterator[Window]:
     raw = source.quote.encode()
     blocks = list(_blocks(raw))
     if len(blocks) > 256:
         return
+    subject = ""
     for i, (left, right, kind) in enumerate(blocks):
         text = raw[left:right]
         if _SECTION.search(text):
@@ -74,6 +92,26 @@ def windows(parent: str, source: Citation, *, sentences: bool = False) -> Iterat
                     source.start_byte + left + match.end(),
                     "sentence",
                 )
+            continue
+        # A Sphinx declaration governs only its indented body. Never borrow
+        # the symbol of a sibling declaration or the name in an example.
+        if not text.startswith((b" ", b"\t")):
+            subject = ""
+            if declaration := _DECLARATION.match(text):
+                subject = declaration[1].decode()
+                continue
+        if subject and not sentences:
+            if text.lstrip().startswith((b".. ", b">>>")) or kind == "code":
+                continue
+            for start, stop in _fields(raw, left, right):
+                if stop - start <= 1800:
+                    yield Window(
+                        parent,
+                        source.start_byte + start,
+                        source.start_byte + stop,
+                        "directive",
+                        subject,
+                    )
             continue
         # An introductory paragraph, its example and trailing restrictions
         # share one window. Never shorten an oversized block to fit a model.
@@ -89,6 +127,10 @@ def windows(parent: str, source: Citation, *, sentences: bool = False) -> Iterat
                 right = b
             else:
                 break
+        if i and kind == "paragraph" and _DEPENDENT.match(text):
+            a, b, previous_kind = blocks[i - 1]
+            if previous_kind == "paragraph" and not raw[a:b].startswith(b".. "):
+                left = a
         if right - left <= 1800:
             yield Window(parent, source.start_byte + left, source.start_byte + right, kind)
 
@@ -97,6 +139,8 @@ def terms(text: str) -> frozenset[str]:
     text = re.sub(r"(?i)\bnon-", "non", text)
     text = re.sub(r"(?i)\bexecut(?:ed?|ing|ion|es)\b|\brunn?ing\b", "run", text)
     text = re.sub(r"(?i)\b(?:helper|utility)\b", "helper", text)
+    text = re.sub(r"(?i)\b(?:errors?|exceptions?|raises?|raised|raising)\b", "exception", text)
+    text = re.sub(r"(?i)\b(?:returns?|returning|returned)\b", "return", text)
     return _terms(text)
 
 
@@ -108,7 +152,7 @@ def shortlist(facet: str, sources: dict[str, Citation], *, sentences: bool = Fal
         context = terms(heading_context(source))
         for w in windows(parent, source, sentences=sentences):
             text = w.read(source)
-            matches = terms(text) & wanted
+            matches = terms(text + " " + w.subject) & wanted
             if not matches or len(text.strip()) < 14:
                 continue
             score = len(matches) + 0.25 * len((context - matches) & wanted)

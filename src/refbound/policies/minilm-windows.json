@@ -1,6 +1,6 @@
 {
   "calibration_digest": "d08e4a6090684baf28240d42b5b88e84c1ceee598b08a2ad104cf2318832873d",
-  "decision_rules": "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1; lifecycle-v7; explicit-propositions-v1; scoped-window-v1",
+  "decision_rules": "quality-and-overlap; explicit-symbol; exclude-truncation-warnings-conflicts; facet-coverage-v1; lifecycle-v7; explicit-propositions-v1; scoped-window-v2",
   "embedding_fingerprint": "4f5c4f8e43017cb4f382d026e4053e48825967f2af200774fe88a35af825b102",
   "feature_version": "source-signals-v2",
   "policy_schema_version": 1,

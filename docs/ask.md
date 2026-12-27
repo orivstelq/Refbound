@@ -166,3 +166,13 @@ signature. No indexed code is executed. The constrained selector continues
 to handle ordinary supported excerpts. The lexical and relationship checks
 can still miss qualifiers, confuse nearby predicates or reject paraphrases.
 A verified excerpt alone gives no general guarantee of correctness.
+
+For Sphinx API references, the second revision also records the subject
+from a declaration directive and keeps indented continuation lines with
+their field. The answer stage reconstructs the unit from the cited parent
+before using that subject. It can render a named exception together with
+its documented condition. This is a bounded reader for ordinary directives.
+It does not import a project or run a Sphinx build. Generated references,
+nested directives and split declarations may provide too little context.
+Fenced examples are preserved with their introductory prose. An example
+literal alone cannot satisfy the prose checks.

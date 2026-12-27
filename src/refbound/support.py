@@ -17,7 +17,7 @@ from refbound.signals import CandidateSignals, heading_context, warnings
 from refbound.store import Citation
 from refbound.windows import Window, callable_name, shortlist, terms
 
-_PRIVATE = re.compile(r"\b(?:my|our|private|deployed|deployment|staging|production)\b", re.I)
+_PRIVATE = re.compile(r"\b(?:my|our|deployed|deployment|staging|production)\b", re.I)
 _POLAR = re.compile(r"^(?:does|do|can|will|would|is|are|may|should|could)\b", re.I)
 _DENIAL = re.compile(
     r"\b(?:never|not|cannot|forbidden|prohibited|unsupported|mutually exclusive|"
@@ -28,7 +28,7 @@ _RULE = re.compile(
     r"\b(?:default|always|must|only|if|when|required|will|can|allows?|includes?|included|excludes?|excluded)\b",
     re.I,
 )
-_HINT = re.compile(r"`([\w.]+)`|\b([a-z]+_\w+|[A-Za-z]+[a-z][A-Z]\w*|[A-Z]{4,})\b")
+_HINT = re.compile(r"`([\w.]+)`|\b(__\w+__|[a-z]+_\w+|[A-Za-z]+[a-z][A-Z]\w*|[A-Z]{4,})\b")
 _PAIR = re.compile(r"(?i)\bboth\s+`?(\w+)`?\s+and\s+`?(\w+)`?\b")
 _EXCLUSIVE = re.compile(r"(?i)\b(?:mutually exclusive|forbidden to (?:set|specify|use) both)\b")
 
@@ -76,31 +76,69 @@ def responsive(facet: str, source: Citation, window: Window) -> bool:
         return False
     if "rather than" in q:
         return window.kind == "call" and bool(callable_name(facet, source))
-    if "```" in raw or re.search(r"\?\s+(?:while|when|what|how|is|are|why|can)\b", raw, re.I):
+    # Ignore sample literals when checking whether the introduction
+    # establishes the predicate. Preserve the example for display.
+    if "```" in raw:
+        intro, _, rest = raw.partition("```")
+        if (
+            window.kind != "paragraph"
+            or not intro.rstrip().endswith(":")
+            or rest.count("```") != 1
+            or rest.partition("```")[2].strip()
+        ):
+            return False
+        text = " ".join(intro.split())
+    if re.search(r"\?\s+(?:while|when|what|how|is|are|why|can)\b", raw, re.I):
         return False
     if window.kind == "code" or text.startswith((".. ", "#", "@", "<", "[", ">>>")):
         return False
     words = terms(facet)
-    hits = terms(text) & words
+    if window.kind == "directive":
+        if re.match(r":(?:raises?|except)\b", text) and "exception" not in words:
+            return False
+        if text.startswith(":param") and not re.search(r"\b(?:param(?:eter)?|argument)\b", q):
+            return False
+    subject = window.subject
+    if subject and not re.search(r"(?<!\w)" + re.escape(subject.split(".")[-1]) + r"(?!\w)", facet):
+        subject = ""
+    hits = terms(text + " " + subject) & words
+    if window.subject and not terms(text) & (words - terms(subject)):
+        return False
     if len(hits) < 2 or len(hits) / max(1, len(words)) < 0.35:
         return False
     for quoted, identifier in _HINT.findall(facet):
         name = quoted or identifier
         if not re.search(
-            r"(?<!\w)" + re.escape(name) + r"(?!\w)", text + " " + heading_context(source)
+            r"(?<!\w)" + re.escape(name) + r"(?!\w)",
+            text + " " + subject + " " + heading_context(source),
         ):
             return False
     if re.search(r"\b(?:why|reason|cause)\b", q):
         return False  # Use the existing ordered rationale verifier.
+    if re.search(r"\b(?:exception|error|raise[ds]?)\b", q) and not re.search(
+        r"\b(?:exceptions?|errors?|raise[ds]?|raising|fails?)\b|\w+(?:Error|Exception)\b",
+        text,
+        re.I,
+    ):
+        return False
+    if "return type" in q and not re.search(r"(?i)\b(?:rtype|typed?|returns?)\b", text):
+        return False
     if q.startswith("where ") and not re.search(
-        r"\b(?:set on|defined in|stored in|located|under|inside|directory|file)\b", text, re.I
+        r"\b(?:set on|defined in|stored in|located|under|inside|directory|file|appear(?:s)? in)\b",
+        text,
+        re.I,
     ):
         return False
     # A temporal qualifier belongs to the event before it. Require that
     # event in the window to avoid matching a different operation.
     if _POLAR.match(facet):
         event, separator, _ = q.partition(" after ")
-        if separator and not (terms(event) & hits):
+        if separator and (
+            not (terms(event) & hits)
+            or not re.search(
+                r"\b(?:before|after|until|once|first|then|when|prior|following)\b", text, re.I
+            )
+        ):
             return False
     if "?" in text and not text.endswith("?"):
         return False
@@ -108,17 +146,21 @@ def responsive(facet: str, source: Citation, window: Window) -> bool:
         r"\b(?:before|after|first|once|until|when|during|on|if)\b", text, re.I
     ):
         return False
-    if q.startswith("how ") and not re.search(
-        r"\b(?:use|using|set|setting|pass|call|add|run|enable|disable|specify|via|with|by)\b",
-        text,
-        re.I,
+    if (
+        q.startswith("how ")
+        and not re.match(r"how (?:long|many|much)\b", q)
+        and not re.search(
+            r"\b(?:use|using|set|setting|pass|call|add|run|enable|disable|specify|via|with|by)\b",
+            text,
+            re.I,
+        )
     ):
         return False
     if re.search(r"\b(?:how many|how long|how much)\b", q) and not re.search(
         r"\d|\b(?:once|twice|unlimited|never)\b", text
     ):
         return False
-    if "default" in words and not re.search(r"(?i)\bdefaults?\b", text):
+    if "default" in words and not re.search(r"(?i)(?<!non-)\bdefaults?\b", text):
         return False
     if "both" in q.split() and not re.search(
         r"\b(?:both|together|mutually exclusive|same time)\b", text, re.I
@@ -139,7 +181,24 @@ def responsive(facet: str, source: Citation, window: Window) -> bool:
         )
         or _RULE.search(text)
         or _DENIAL.search(text)
+        or re.match(r":(?:raises?|returns?|rtype|except)\b", text)
     )
+
+
+def _bound_field(part: str, window: Window, source: Citation) -> bool:
+    """An explicit field is a typed relation, even if the parent was truncated."""
+    if window.kind != "directive" or not window.subject:
+        return False
+    text = " ".join(window.read(source).split())
+    if match := re.match(r":(?:raises?|except) (\w+(?:\.\w+)*): (.+)", text):
+        if match[1] in part.split() and part.casefold().startswith("when "):
+            return True
+        return bool(
+            "exception" in terms(part)
+            and len(terms(part) & terms(match[2])) >= 2
+            and (window.subject in part or not _HINT.search(part))
+        )
+    return False
 
 
 def contextual_decision(
@@ -174,8 +233,6 @@ def contextual_decision(
         prop, conflict = explicit_proposition(part, eligible)
         if prop or conflict:
             continue
-        if len(parts) > 1 and part in supported:
-            continue
         if "rather than" in part.casefold():
             candidates = [
                 Window(k, c.start_byte, c.end_byte, "call")
@@ -188,12 +245,16 @@ def contextual_decision(
             candidates = [w for w in shortlist(part, pool) if responsive(part, pool[w.parent], w)]
         # Simple statements already covered by the exact selector retain its
         # bounded decoder, abstention and error contract.
-        if part in supported and excerpt_choices((part,), {k: eligible[k] for k in accepted})[0]:
+        if (
+            part in supported
+            and excerpt_choices((part,), {k: eligible[k] for k in accepted if k in eligible})[0]
+        ):
             continue
         if not candidates:
             continue
         texts = [
-            heading_context(pool[w.parent]) + "\n\n" + w.read(pool[w.parent]) for w in candidates
+            heading_context(pool[w.parent]) + "\n" + w.subject + "\n" + w.read(pool[w.parent])
+            for w in candidates
         ]
         scores = score(part, texts)
         if len(scores) != len(candidates) or any(not math.isfinite(r.score) for r in scores):
@@ -211,9 +272,17 @@ def contextual_decision(
                 r.score >= 2
                 or exclusive(part, " ".join(w.read(pool[w.parent]).split()))
                 or w.kind == "call"
+                or _bound_field(part, w, pool[w.parent])
             )
         ]
         if not passing:
+            continue
+        # Prefer a declaration's explicit exception conditions over a
+        # generic class description. Do not choose between conflicting fields.
+        fields = [(w, v) for w, v in passing if _bound_field(part, w, pool[w.parent])]
+        if len(fields) == 1:
+            passing = fields
+        elif len(fields) > 1:
             continue
         best, value = passing[0]
         text = best.read(pool[best.parent])

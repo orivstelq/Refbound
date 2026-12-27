@@ -227,7 +227,23 @@ def answer_from_query(
                     else:
                         if window not in windows(window.parent, source):
                             raise ValueError("incomplete source unit")
-                        text = " ".join(window.read(source).split())
+                        raw_window = window.read(source)
+                        text = " ".join(raw_window.split())
+                        if "```" in raw_window:
+                            # Do not flatten indentation or turn a sample
+                            # into a statement of fact.
+                            text = raw_window.strip()
+                        if window.subject:
+                            # Reconstruct only the relationship encoded by
+                            # the replayed directive and its indented field.
+                            if text.startswith(":raises ") and ": " in text:
+                                name, _, condition = text.removeprefix(":raises ").partition(": ")
+                                if condition.startswith("If "):
+                                    text = f"{window.subject} raises {name} if {condition[3:]}"
+                                else:
+                                    text = f"{window.subject} raises {name}. {condition}"
+                            else:
+                                text = f"{window.subject} | {text}"
                         # A trailing introduction or rhetorical question is not a claim.
                         if text.endswith(("?", ":")) and ". " in text:
                             body, _, last = text.rpartition(". ")
@@ -339,7 +355,10 @@ def _display(text: str) -> str:
 def render(answer: Answer) -> str:
     lines = []
     for claim in answer.claims:
-        if "\n" in claim.text:
+        if "```" in claim.text:
+            lines.append(f"[{claim.citation_id}]")
+            lines.extend("    " + _display(line) for line in claim.text.splitlines())
+        elif "\n" in claim.text:
             lines.append(f"Python example [{claim.citation_id}]")
             lines.extend("    " + line for line in claim.text.splitlines())
         else:
