@@ -16,11 +16,11 @@
   </header>
   <main class="page demo">
     <h1>Search pinned documentation</h1>
-    <p class="lead">Search selected HTTPX and Flask guides in your browser, then inspect the source behind each result. The browser ranks words within one version. Hybrid retrieval, reranking, and local answers run in the CLI.</p>
-    <nav class="demo-nav" aria-label="Demo sections"><a href="#search">Documentation search</a><a href="#upgrade">Upgrade analysis</a><a href="#abstention">Insufficient evidence</a></nav>
+    <p class="lead">Search selected HTTPX and Flask guides in your browser, then inspect the source behind each result. The browser ranks words within one version. Hybrid retrieval and optional reranking run in the CLI.</p>
+    <nav class="demo-nav" aria-label="Demo sections"><a href="#search">Documentation search</a><a href="#compare">Compare rankings</a><a href="#upgrade">Upgrade analysis</a><a href="#abstention">Experimental abstention</a></nav>
     <noscript><p>JavaScript is required for browser search and the interactive upgrade examples.</p></noscript>
     <section id="search" class="panel">
-      <div class="section-head"><h2>Documentation evidence</h2><p>Results are ranked lexical matches. Read the source to decide whether it answers your question.</p></div>
+      <div class="section-head"><h2>Documentation evidence</h2><p>Results are ranked lexical matches. Higher scores indicate stronger term matches within this search. Check the original lines for context.</p></div>
       <p id="search-status" role="status">Loading the local search corpus…</p>
       <div id="search-engine" hidden>
         <form class="controls" id="search-form" role="search">
@@ -31,6 +31,17 @@
         </form>
         <div id="search-output" aria-live="polite"></div>
       </div>
+    </section>
+    <section class="panel" id="compare">
+      <p class="eyebrow">Recorded CLI results · HTTPX 0.28.1</p>
+      <h2>How the first match changes</h2>
+      <p>Search for <code>request timeout</code> in the local HTTPX index. Each link opens the first result at its original commit. The browser search above uses a smaller selection of guides.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable ranking comparison">
+      <table><caption>One warm search per mode on an Apple M2</caption>
+      <thead><tr><th scope="col">Mode</th><th scope="col">First result</th><th scope="col">Score</th><th scope="col">Time</th></tr></thead>
+      <tbody><tr><th scope="row">BM25</th><td><a href="https://github.com/encode/httpx/blob/26d48e0634e6ee9cdc0533996db289ce4b430177/docs/advanced/extensions.md#L121-L121">advanced/extensions.md · 121–121</a></td><td>-9.6368</td><td>3.65 ms</td></tr><tr><th scope="row">Dense</th><td><a href="https://github.com/encode/httpx/blob/26d48e0634e6ee9cdc0533996db289ce4b430177/docs/compatibility.md#L150-L156">compatibility.md · 150–156</a></td><td>0.2008</td><td>29.24 ms</td></tr><tr><th scope="row">Hybrid</th><td><a href="https://github.com/encode/httpx/blob/26d48e0634e6ee9cdc0533996db289ce4b430177/docs/advanced/extensions.md#L121-L121">advanced/extensions.md · 121–121</a></td><td>0.0323</td><td>44.01 ms</td></tr><tr><th scope="row">Hybrid + MiniLM</th><td><a href="https://github.com/encode/httpx/blob/26d48e0634e6ee9cdc0533996db289ce4b430177/docs/compatibility.md#L150-L156">compatibility.md · 150–156</a></td><td>6.7638</td><td>1,477.52 ms</td></tr></tbody></table></div>
+      <p>These scores use different scales. Smaller BM25 scores and dense distances rank first. Larger fusion and MiniLM scores rank first. None is a probability of correctness. These broad first matches illustrate why inspecting the source matters.</p>
+      <a href="../docs/#ranking">Run the comparison locally</a>
     </section>
     <p id="load-status" role="status">Loading recorded upgrade and answer results…</p>
     <div id="recording" hidden>
@@ -49,14 +60,14 @@
         </div>
       </section>
       <section id="abstention" class="panel">
-        <div class="section-head"><p class="eyebrow">03 / Abstain</p><h2>When evidence runs out</h2><p>In this recorded CLI run, the local answer pipeline stopped before generation. Source: synthetic Lantern documentation, version 2.</p></div>
+        <div class="section-head"><p class="eyebrow">03 / Experimental answer research</p><h2>When evidence runs out</h2><p>Answer generation has not passed qualification. In this recorded CLI run, the local answer pipeline stopped before generation. Source: synthetic Lantern documentation, version 2.</p></div>
         <div id="abstention-output"></div>
       </section>
     </div>
   </main>
   <footer class="page footer">
     <p>BSD-3-Clause notices: <a href="../httpx-license.txt">HTTPX</a> · <a href="../flask-license.txt">Flask</a>.</p>
-    <nav aria-label="Demo resources"><a href="../recordings.json">Recorded JSON</a><a href="https://github.com/orivstelq/Refbound/blob/main/docs/release-verification.md#demo-reproduction">Reproduce recorded examples</a><a href="https://github.com/orivstelq/Refbound/blob/release/v1.1.0/probes/site_corpus.py">Browser corpus exporter</a></nav>
+    <nav aria-label="Demo resources"><a href="../recordings.json">Recorded JSON</a><a href="https://github.com/orivstelq/Refbound/blob/main/docs/release-verification.md#demo-reproduction">Reproduce recorded examples</a><a href="https://github.com/orivstelq/Refbound/blob/main/probes/site_corpus.py">Browser corpus exporter</a></nav>
   </footer>
 </body>
 </html>

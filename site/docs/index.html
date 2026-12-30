@@ -18,13 +18,16 @@
     <nav class="demo-nav" aria-label="Documentation sections"><a href="#quickstart">Quickstart</a><a href="#first-query">First query</a><a href="#guides">Guides and reference</a></nav>
     <section class="panel" id="quickstart">
       <h2>Install the published wheel</h2>
-      <p>Install uv and Git, then use the experimental v1.0.0 distribution on Python 3.12. macOS arm64 and Linux x86-64 are the verified release targets.</p>
-      <pre><code>uv tool install --python 3.12.16 \
-  --with mcp==2.3.0 --with griffe==2.4.1 \
-  https://github.com/orivstelq/Refbound/releases/download/v1.0.0/refbound-1.0.0-py3-none-any.whl
-refbound --version</code></pre>
-      <p>Run <code>uv tool update-shell</code> and open a new shell if the command is missing. Use <code>refbound --db /path/to/index.sqlite3</code> to select an operator-managed database.</p>
+      <p>Install uv and Git. From <a href="https://github.com/orivstelq/Refbound/releases/tag/v1.1.0">v1.1.0</a>, download the wheel, source archive, SBOM, requirements and checksums into one directory. macOS arm64 and Linux x86-64 are the verified release targets.</p>
+      <pre><code>shasum -a 256 -c SHA256SUMS
+uv venv --python 3.12.16 .refbound-env
+uv pip sync --python .refbound-env/bin/python --require-hashes requirements.txt
+uv pip install --no-deps --python .refbound-env/bin/python refbound-1.1.0-py3-none-any.whl
+export PATH=&quot;$PWD/.refbound-env/bin:$PATH&quot;
+refbound demo</code></pre>
+      <p>Run these commands in a new environment. Keep your index outside it when upgrading. Use <code>refbound --db /path/to/index.sqlite3</code> to select an operator-managed database.</p>
     </section>
+    <p class="identity"><a href="https://github.com/orivstelq/Refbound/releases/download/v1.1.0/refbound-1.1.0-py3-none-any.whl">Wheel</a> · <a href="https://github.com/orivstelq/Refbound/releases/download/v1.1.0/refbound-1.1.0.tar.gz">Source</a> · <a href="https://github.com/orivstelq/Refbound/releases/download/v1.1.0/refbound-1.1.0.cdx.json">SBOM</a> · <a href="https://github.com/orivstelq/Refbound/releases/download/v1.1.0/requirements.txt">Requirements</a> · <a href="https://github.com/orivstelq/Refbound/releases/download/v1.1.0/SHA256SUMS">Checksums</a></p>
     <section class="panel" id="first-query">
       <h2>Search exact-version HTTPX documentation</h2>
       <p>Run from a new working directory. The Git command fetches the upstream object store without checking out source. Refbound checks the pinned commit and reads documentation from Git objects.</p>
@@ -33,26 +36,48 @@ refbound --version</code></pre>
 refbound init
 refbound ingest --repo httpx-0.28.1.git --repository encode/httpx \
   --ref 26d48e0634e6ee9cdc0533996db289ce4b430177 --package httpx --version 0.28.1
-refbound query httpx 'request timeout' --version 0.28.1 --mode bm25
+refbound search httpx 'request timeout' --version 0.28.1 --mode bm25
 refbound doctor</code></pre>
       <p>Passages include source paths, spans and citation identities. Replay an exported citation with <code>refbound verify-citation httpx --version 0.28.1 citation.json</code>.</p>
+    </section>
+    <section class="panel" id="ranking">
+      <h2>Compare retrieval modes</h2>
+      <p>Use the same indexed release and question for every mode. BM25 needs no weights. Dense and hybrid search require the pinned BGE model and vectors built with <code>refbound build-vectors httpx --version 0.28.1</code>. Reranking also needs the minilm-v1 files. <a href="https://github.com/orivstelq/Refbound/blob/main/THIRD_PARTY_NOTICES.md">Model sources and terms</a></p>
+      <pre><code>refbound search httpx "request timeout" --version 0.28.1 --mode dense
+refbound search httpx "request timeout" --version 0.28.1
+refbound search httpx "request timeout" --version 0.28.1 --rerank</code></pre>
+      <p>Inspect the component ranks and expand occurrences to find the source path, line numbers and byte range. A verified quote can still be irrelevant.</p>
+      <h3>Engineering benchmark</h3>
+      <p>Across ten libraries, 70 of 80 development questions had designated evidence. The counts below require all designated spans within the first five results. Timing includes all 80 questions on an 8 GiB Apple M2 with one CPU thread per model.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable measurements"><table><caption>Local search, exposed development questions</caption>
+      <thead><tr><th scope="col">Mode</th><th scope="col">First five</th><th scope="col">Median</th><th scope="col">p95</th></tr></thead>
+      <tbody><tr><th scope="row">BM25</th><td>62/70</td><td>6.70 ms</td><td>14.18 ms</td></tr>
+      <tr><th scope="row">Dense</th><td>62/70</td><td>29.73 ms</td><td>45.35 ms</td></tr>
+      <tr><th scope="row">Hybrid</th><td>68/70</td><td>29.58 ms</td><td>46.79 ms</td></tr>
+      <tr><th scope="row">Hybrid + MiniLM</th><td>67/70</td><td>3.00 s</td><td>3.85 s</td></tr></tbody></table></div>
+      <p>MiniLM increased first-place hits from 47 to 50 but lost one top-five hit. Use hybrid for routine inspection. The benchmark measures source containment. It does not establish answer accuracy.</p>
+    </section>
+    <section class="panel" id="mcp">
+      <h2>Read-only MCP</h2>
+      <p>Run <code>refbound --db refbound.sqlite3 mcp</code> over stdio. Use <code>list_versions</code>, <code>search_documentation</code> and <code>verify_citation</code>. The client can forward what it reads. Only connect trusted clients. <a href="https://github.com/orivstelq/Refbound/blob/main/docs/mcp.md">Tool contracts</a></p>
+      <p>Generated answers and automated sufficiency judgments remain experimental. The previous test failed answer qualification and did not establish Context7 noninferiority.</p>
     </section>
     <section class="panel" id="guides">
       <h2>Guides and reference</h2>
       <div id="guide-filter" hidden><label>Filter guides<input id="guide-query" type="search" maxlength="80"></label><p id="guide-count" role="status"></p></div>
       <ul class="guide-list" id="guide-list">
         <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/cli.md">CLI reference</a><p>Configuration, source ingestion, exact pins and readiness.</p></li>
-        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/ask.md">Search and local answers</a><p>Model settings, provisioning, verifying an answer and interpreting abstention.</p></li>
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/ask.md">Experimental local answers</a><p>Model settings, provisioning, verifying an answer and interpreting abstention.</p></li>
         <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/upgrade-audit.md">Dependency upgrades</a><p>Compare declarations and check call-site compatibility before merging.</p></li>
         <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/mcp.md">MCP client setup</a><p>Claude Code, Codex, Cursor and the official SDK stdio client.</p></li>
         <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/architecture.md">Architecture</a><p>Immutable Git sources, SQLite, FTS5, sqlite-vec, ONNX and Griffe.</p></li>
-        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/development-benchmark.md">Performance</a><p>Exact-snapshot lexical ranking and reproducible development measurements.</p></li>
-        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/evaluation.md">Evaluation and limitations</a><p>Acceptance criteria, provenance, semantic correctness and independent review.</p></li>
+        <li><a href="#ranking">Performance</a><p>Exact-snapshot lexical ranking and reproducible development measurements.</p></li>
+        <li><a href="https://github.com/orivstelq/Refbound/blob/main/docs/v1.1-qualification-results.md">Evaluation and limitations</a><p>Acceptance criteria, provenance, semantic correctness and independent review.</p></li>
         <li><a href="https://github.com/orivstelq/Refbound/blob/main/SECURITY.md">Security and troubleshooting</a><p>Trust boundaries, resource caps, supported input and disclosure.</p></li>
         <li><a href="https://github.com/orivstelq/Refbound/blob/main/CONTRIBUTING.md">Contributing</a><p>Repository setup and verification for maintainers and new contributors.</p></li>
       </ul>
     </section>
   </main>
-  <footer class="page footer"><p>Experimental release. Independent review and held-out scoring are pending.</p></footer>
+  <footer class="page footer"><p>Engineering release 1.1.0 · Answer generation remains experimental. <a href="https://github.com/orivstelq/Refbound/blob/main/docs/v1.1-qualification-results.md">Qualification history</a></p></footer>
 </body>
 </html>

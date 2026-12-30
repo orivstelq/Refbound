@@ -31,5 +31,5 @@ export function rankSnapshot(index, query) {
   }
   // Modern JavaScript sorts stably. Equal scores retain the immutable corpus order.
   matches.sort((first, second) => second.score - first.score);
-  return matches.slice(0, 10).map(({row}) => row);
+  return matches.slice(0, 10).map(({row, score}) => ({...row, score}));
 }

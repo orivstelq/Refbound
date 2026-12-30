@@ -101,3 +101,12 @@ summary { cursor: pointer; font-weight: 650; overflow-wrap: anywhere; }
   .features { gap: 12px; }
   nav { gap: 12px; }
 }
+
+.table-wrap { overflow-x: auto; margin: 1.2rem 0; }
+.table-wrap table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.table-wrap caption { text-align: left; color: var(--muted); font-size: .9rem; padding-bottom: .75rem; }
+.table-wrap th, .table-wrap td { text-align: left; padding: .7rem .55rem; border-bottom: 1px solid var(--line); }
+.table-wrap td { white-space: nowrap; }
+.capture { width: 100%; height: auto; border: 1px solid var(--line); border-radius: .5rem; }
+.screen { margin: 1.6rem 0; }
+.screen figcaption { margin-top: .65rem; color: var(--muted); font-size: .9rem; }
