@@ -25,7 +25,7 @@ git clone --bare --single-branch --depth 1 --branch 0.28.1 \
   https://github.com/encode/httpx.git httpx-0.28.1.git
 refbound add httpx --version 0.27.2 --repo httpx-0.27.2.git --api
 refbound add httpx --version 0.28.1 --repo httpx-0.28.1.git --api
-refbound query httpx "request timeout" --version 0.28.1 --mode bm25 > evidence.json
+refbound search httpx "request timeout" --version 0.28.1 --mode bm25 > evidence.json
 python3 -c 'import json; e=json.load(open("evidence.json")); print(json.dumps(e["evidence"][0]["occurrences"][0]))' > citation.json
 refbound verify-citation httpx --version 0.28.1 citation.json
 refbound doctor

@@ -33,3 +33,15 @@ Repository audits scan a local operator-selected root with bounded non-symlink f
 ## Pillow dependency advisory
 
 FastEmbed 0.9.1 requires Pillow. The 2026-12-25 `uv audit --locked` checks on macOS arm64 and Linux x86-64 both reported [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) against Pillow 13.0.0, with no other findings or adverse project statuses. GitHub lists no fixed version and PyPI's latest release was 13.0.0. Refbound invokes FastEmbed's text embedding and text cross-encoder APIs and has no image-processing entry point. No supported CLI or MCP path calls the affected image-math operations. Removing Pillow while retaining FastEmbed would violate its dependency requirements. The advisory remains applicable to other Python code using the affected Pillow operations in the same environment; this finding is not ignored in the lock audit.
+
+## Engineering distribution dependency review
+
+The locked FastEmbed 0.9.1 package requires Pillow 13.0.0 even for text
+embeddings. [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+covers ImageMath integer division and modulo. No patched release was listed
+at review. The supported Refbound path passes text to the encoder and
+reranker. It does not decode images or evaluate Pillow pixel arithmetic.
+This is a scoped reachability assessment, not a fix. Keep the environment
+isolated from image-processing applications. Recheck the advisory before
+dependency updates and before adding any image input. Retest both platforms
+and rebuild the lock, SBOM and distributions after a compatible fix.

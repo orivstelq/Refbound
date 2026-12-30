@@ -1,6 +1,6 @@
 # Third-party licenses and attribution
 
-Refbound's original code, synthetic fixtures and SVG artwork are distributed under the repository's Apache-2.0 license. The distributions include Refbound source and its development policies. Dependencies are declared in package metadata and are installed separately. Their wheels retain their own licenses and notices. The dependency lock records transitive versions and distribution hashes. The CycloneDX inventory accompanies the experimental release.
+Refbound's original code, synthetic fixtures and SVG artwork are distributed under the repository's Apache-2.0 license. The distributions include Refbound source and its development policies. Dependencies are declared in package metadata and are installed separately. Their wheels retain their own licenses and notices. The dependency lock records transitive versions and distribution hashes. The CycloneDX inventory accompanies the engineering distribution.
 
 ## Direct runtime dependencies
 

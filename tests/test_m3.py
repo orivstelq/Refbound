@@ -298,6 +298,15 @@ def test_cli_default_uses_policy_and_retrieval_only_is_explicit(
         "--version",
         "1",
     ]
+    ranked_args = [("search" if arg == "query" else arg) for arg in args]
+    for flags in ([], ["--rerank"]):
+        assert main([*ranked_args, *flags]) == 0
+        ranked = json.loads(capsys.readouterr().out)
+        assert ranked["sufficiency"] == "not_assessed" and not ranked["policy_fingerprint"]
+        assert bool(ranked["reranker_fingerprint"]) == bool(flags)
+        assert ranked["evidence"] and ranked["verdict"] == "RANKED_CANDIDATES"
+    assert main([*ranked_args, "--mode", "bm25", "--rerank"]) != 0
+    capsys.readouterr()
     assert main([*args, "--policy", str(policy)]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["verdict"] == "SUFFICIENT_EVIDENCE"
@@ -527,7 +536,7 @@ def test_focused_order_preserves_verified_parent_and_version(
         calls.append(passages)
         if len(calls) == 1:
             return _scores(question, passages)
-        return [Relevance(float(i), False, False) for i in range(len(passages))]
+        return [Relevance(16.0, False, False) for _ in passages]
 
     trust = TrustRun(score, RerankSettings(profile="minilm-v1"), focused=True)
     result = query(
@@ -543,10 +552,13 @@ def test_focused_order_preserves_verified_parent_and_version(
     assert result.verdict == "RANKED_CANDIDATES" and result.sufficiency == "not_assessed"
     assert not result.policy_fingerprint and not result.diagnostic_candidates
     assert result.diagnostics[-1].code == "FOCUSED_RANKING"
-    assert len(calls) == 2 and len(calls[0]) == len(calls[1]) > 1
+    # Only the unheaded occurrence receives a different second-pass input.
+    assert len(calls) == 2 and len(calls[0]) == 4
+    assert calls[1] == ["\n\nFruit can improve meals.\n"]
     assert all("new uploader" not in passage for call in calls for passage in call)
     (item,) = result.evidence
-    assert item.final_rank == 1 and item.reranker and item.reranker.rank == len(calls[1])
+    assert item.final_rank == 1 and item.reranker and item.reranker.score == 8.0
+    assert calls[0][item.reranker.rank - 1] == "Fruit can improve meals.\n"
     (source,) = item.occurrences
     assert source.reference and source.reference.commit == oid
     assert source.reference.reference_id == item.reranker.citation_reference_id

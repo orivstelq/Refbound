@@ -219,21 +219,30 @@ def _parser() -> argparse.ArgumentParser:
     )
     vectors.add_argument("package")
     vectors.add_argument("--version", required=True)
-    ask = commands.add_parser("ask", help="answer from accepted evidence at one exact version")
+    ask = commands.add_parser("ask", help="experimental local answers, scientifically unqualified")
     ask.add_argument("package")
     ask.add_argument("question")
     ask.add_argument("--version", required=True)
     ask.add_argument("--json", action="store_true", help="emit a replayable JSON answer")
-    search = commands.add_parser("query", help="rank candidates within one resolved version")
-    search.add_argument("package")
-    search.add_argument("question")
-    search.add_argument("--version")
-    search.add_argument("--lockfile", type=Path)
-    search.add_argument("--symbol")
-    search.add_argument(
-        "--mode", choices=("bm25", "bm25-scoped", "dense", "hybrid"), default="hybrid"
+    ranked = commands.add_parser("search", help="inspect ranked passages without answer judgments")
+    search = commands.add_parser("query", help="legacy query with experimental hybrid sufficiency")
+    for command in (ranked, search):
+        command.add_argument("package")
+        command.add_argument("question")
+        command.add_argument("--version")
+        command.add_argument("--lockfile", type=Path)
+        command.add_argument("--symbol")
+        command.add_argument(
+            "--mode", choices=("bm25", "bm25-scoped", "dense", "hybrid"), default="hybrid"
+        )
+        command.add_argument("--limit", type=int)
+    ranked.add_argument(
+        "--rerank", action="store_true", help="rerank hybrid results with local MiniLM"
     )
-    search.add_argument("--limit", type=int)
+    ranked.set_defaults(
+        retrieval_only=False, policy=None, diagnostic_candidates=False, focused=False
+    )
+    search.set_defaults(rerank=False)
     search.add_argument(
         "--retrieval-only", action="store_true", help="return the M2 candidate ranking"
     )
@@ -502,8 +511,13 @@ def main(argv: list[str] | None = None) -> int:
                 return int(failed)
             result = asdict(answer)
             exit_code = int(failed)
-        elif args.command == "query":
-            retrieval_only = args.retrieval_only or args.mode != "hybrid"
+        elif args.command in ("search", "query"):
+            ranked_only = args.command == "search"
+            if args.rerank and args.mode != "hybrid":
+                raise InputError("--rerank requires hybrid search")
+            retrieval_only = (
+                (ranked_only and not args.rerank) or args.retrieval_only or args.mode != "hybrid"
+            )
             if retrieval_only and (args.policy is not None or args.diagnostic_candidates):
                 raise InputError(
                     "select hybrid evidence mode for a policy or diagnostic candidates"
@@ -514,7 +528,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError("--focused requires hybrid ranking without policy or diagnostics")
             rank_settings = (
                 replace(settings.reranker, profile="minilm-v1")
-                if args.focused
+                if args.focused or args.rerank
                 else settings.reranker
             )
             with (
@@ -527,7 +541,7 @@ def main(argv: list[str] | None = None) -> int:
                     else TrustRun(
                         reranker.score,
                         rank_settings,
-                        None if args.focused else args.policy or settings.policy,
+                        None if ranked_only or args.focused else args.policy or settings.policy,
                         args.diagnostic_candidates,
                         focused=args.focused,
                     )

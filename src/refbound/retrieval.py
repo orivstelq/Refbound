@@ -677,22 +677,28 @@ def _focused_order(
     deadline = started + trust.settings.time_budget_seconds
     if monotonic() >= deadline:
         raise RefboundError("reranker exceeded its time budget")
-    scores = trust.score(question, inputs)
+    # The first pass already scored this exact query and full occurrence.
+    # Never reuse by chunk ID alone, since the heading and occurrence can differ.
+    changed = [i for i, parent in enumerate(parents) if inputs[i] != reranker_input(parent)]
+    scores = trust.score(question, [inputs[i] for i in changed]) if changed else []
     if monotonic() >= deadline:
         raise RefboundError("reranker exceeded its time budget")
-    _validate_scores(scores, len(candidates))
+    _validate_scores(scores, len(changed))
+    fresh = {
+        candidates[i].candidate_id: score.score for i, score in zip(changed, scores, strict=True)
+    }
 
-    def mean(pair: tuple[Evidence, Relevance]) -> float:
-        item, score = pair
+    def mean(item: Evidence) -> float:
         assert item.reranker is not None
-        return item.reranker.score / 2 + score.score / 2
+        original = item.reranker.score
+        return original / 2 + fresh.get(item.candidate_id, original) / 2
 
     # Stable ties retain the contextual order. Only the full verified occurrence
     # scored in both passes is returned, never its temporary scoring view.
-    ranked = sorted(zip(candidates, scores, strict=True), key=mean, reverse=True)
+    ranked = sorted(candidates, key=mean, reverse=True)
     return tuple(
         replace(item, final_rank=i, occurrences=item.occurrences[:1])
-        for i, (item, _) in enumerate(ranked, 1)
+        for i, item in enumerate(ranked, 1)
     )
 
 

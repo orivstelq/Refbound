@@ -6,7 +6,8 @@ Start `refbound --config /absolute/path/to/refbound.toml mcp` with a local MCP c
 | --- | --- |
 | `list_libraries` | Curated upstream sources, exact versions, commits, and checked capabilities. Optional `package` narrows the list. |
 | `list_versions` | Indexed exact package/version bindings and commits. |
-| `query_evidence` | Ranked exact-scope documentation evidence. The `bm25` and `bm25-scoped` modes work without models and leave sufficiency unassessed. The default is `hybrid`. |
+| `search_documentation` | Preferred evidence search. Pass package, exact version and query. Optional symbol and mode (hybrid by default, dense, bm25, bm25-scoped or reranked). Reranked uses local minilm-v1. No sufficiency assessment or answer generation. |
+| `query_evidence` | Legacy interface with experimental hybrid sufficiency.  Ranked exact-scope documentation evidence. The `bm25` and `bm25-scoped` modes work without models and leave sufficiency unassessed. The default is `hybrid`. |
 | `compare_api` | Static API comparison with before/after citations. |
 | `check_calls` | Static argument binding report for supplied Python text. Source is parsed rather than executed. |
 | `inspect_dependencies` | PEP 621 and PEP 735 declarations from bounded inline `pyproject` text; optional `package` filter. It does not read repository paths. |

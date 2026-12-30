@@ -128,11 +128,26 @@ async def _mcp(index: Path, citation: dict[str, Any], commit: str) -> None:
             "inspect_dependencies",
             "list_libraries",
             "list_versions",
+            "search_documentation",
             "query_evidence",
             "compare_api",
             "check_calls",
             "verify_citation",
         }
+        ranked = await client.call_tool(
+            "search_documentation",
+            {
+                "package": "release-sample",
+                "version": "1",
+                "query": citation["quote"][:48],
+                "mode": "bm25",
+            },
+        )
+        assert not ranked.is_error and ranked.structured_content["sufficiency"] == "not_assessed"
+        assert (
+            ranked.structured_content["evidence"][0]["occurrences"][0]["reference"]["commit"]
+            == commit
+        )
         rows = await client.call_tool("list_versions", {"package": "release-sample"})
         assert not rows.is_error
         assert rows.structured_content["versions"][0]["commit"] == commit

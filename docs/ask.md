@@ -1,5 +1,7 @@
 # Answering from one documentation version
 
+Experimental only. Generated answers and sufficiency judgments failed scientific qualification. Use `search` to inspect ranked passages.
+
 `refbound ask PACKAGE QUESTION --version VERSION [--json]` is a local CLI operation for Git-backed documentation. No API inventory, running model service or MCP client is required. The [README walkthrough](../README.md#ask-a-question-and-replay-a-citation) creates two original example snapshots, provisions the models and replays a citation.
 
 ## Use your own snapshot

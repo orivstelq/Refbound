@@ -8,7 +8,8 @@ Run `refbound --help` for global options and `refbound COMMAND --help` for exact
 | `libraries`, `add` | List the curated registry and add one exact version from a local Git object store. |
 | `init`, `list`, `inspect`, `doctor` | Initialize or migrate the SQLite index, list version/commit bindings, verify integrity, and report readiness. |
 | `ingest` | Bind an exact version to local committed Git content. Add repeated `--docs` to select files and directory prefixes. |
-| `query`, `ask`, `verify-citation` | Retrieve ranked passages, generate a local evidence-backed answer, or replay an exported citation from a file or stdin (`-`). |
+| `search` | Ranked evidence only. Supply the package, question and exact `--version` or `--lockfile`. Choose `--mode bm25`, `bm25-scoped`, `dense` or the default `hybrid`. Optional `--rerank` uses minilm-v1 on hybrid candidates. Inspect `components`, `occurrences` and the optional reranker score. Scores are relative to their own ranking stage. |
+| `query`, `ask`, `verify-citation` | Hybrid sufficiency and generation are experimental.  Retrieve ranked passages, generate a local evidence-backed answer, or replay an exported citation from a file or stdin (`-`). |
 | `provision-model`, `build-vectors` | Preview resource requirements with `--plan`, explicitly provision an allowed profile, and build vectors for a single indexed version. [Model restrictions](../THIRD_PARTY_NOTICES.md#models-and-tokenizer-artifacts) |
 | `build-api`, `compare`, `audit`, `check-calls` | Build static Python inventories, compare a symbol, audit a batch, or check written call shapes. No model required. |
 | `dependencies`, `audit-repo` | Discover Python dependency metadata and analyze written call sites across a repository. [Workflow and limits](platform.md#audit-an-upgrade-before-merging) |

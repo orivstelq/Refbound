@@ -1,9 +1,13 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.0 (engineering scope)
+
+- Add retrieval-only `search` and `search_documentation` with optional MiniLM reranking. Preserve legacy interfaces.
+- Separate engineering support from unsuccessful answer and evidence qualification. See [E1](docs/engineering-publication.md).
+
 
 - Add an installed, model-free demo and local model provisioning plans.
-- Add a curated registry covering 15 Python libraries and 30 exact-version documentation selections.
+- Add a curated registry covering 15 Python libraries and 33 exact-version documentation selections.
 - Audit dependency declarations and supported Python calls across a local repository. Return per-file findings and verified before-and-after declaration citations.
 - Add model-free read-only MCP retrieval, curated registry discovery and inline dependency inspection.
 - Add browser-side lexical retrieval, exact-version selection and citation inspection to the GitHub Pages demo.
