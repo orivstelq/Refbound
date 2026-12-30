@@ -1,0 +1,16 @@
+name: Bug report
+description: Report an installation, retrieval, or audit problem
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Refbound version, OS and Python version
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction and observed output
+      description: Include the command, package/version if relevant, and expected behavior. Use public or synthetic sources and remove personal paths, credentials, and private data.
+    validations:
+      required: true

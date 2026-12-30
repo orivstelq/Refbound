@@ -298,6 +298,15 @@ def test_cli_default_uses_policy_and_retrieval_only_is_explicit(
         "--version",
         "1",
     ]
+    ranked_args = [("search" if arg == "query" else arg) for arg in args]
+    for flags in ([], ["--rerank"]):
+        assert main([*ranked_args, *flags]) == 0
+        ranked = json.loads(capsys.readouterr().out)
+        assert ranked["sufficiency"] == "not_assessed" and not ranked["policy_fingerprint"]
+        assert bool(ranked["reranker_fingerprint"]) == bool(flags)
+        assert ranked["evidence"] and ranked["verdict"] == "RANKED_CANDIDATES"
+    assert main([*ranked_args, "--mode", "bm25", "--rerank"]) != 0
+    capsys.readouterr()
     assert main([*args, "--policy", str(policy)]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["verdict"] == "SUFFICIENT_EVIDENCE"
@@ -515,3 +524,109 @@ def test_holdout_group_leakage_and_all_abstain(
     )
     with pytest.raises(ValueError, match="all-abstain"):
         fit([observation])
+
+
+def test_focused_order_preserves_verified_parent_and_version(
+    indexed: tuple[Path, str, str],
+) -> None:
+    path, oid, _ = indexed
+    calls: list[Sequence[str]] = []
+
+    def score(question: str, passages: Sequence[str]) -> list[Relevance]:
+        calls.append(passages)
+        if len(calls) == 1:
+            return _scores(question, passages)
+        return [Relevance(16.0, False, False) for _ in passages]
+
+    trust = TrustRun(score, RerankSettings(profile="minilm-v1"), focused=True)
+    result = query(
+        path,
+        "fixture-pkg",
+        "upload timeout",
+        pin="1",
+        embed_query=lambda _: _VECTOR,
+        representation=_REP,
+        trust=trust,
+        result_limit=1,
+    )
+    assert result.verdict == "RANKED_CANDIDATES" and result.sufficiency == "not_assessed"
+    assert not result.policy_fingerprint and not result.diagnostic_candidates
+    assert result.diagnostics[-1].code == "FOCUSED_RANKING"
+    # Only the unheaded occurrence receives a different second-pass input.
+    assert len(calls) == 2 and len(calls[0]) == 4
+    assert calls[1] == ["\n\nFruit can improve meals.\n"]
+    assert all("new uploader" not in passage for call in calls for passage in call)
+    (item,) = result.evidence
+    assert item.final_rank == 1 and item.reranker and item.reranker.score == 8.0
+    assert calls[0][item.reranker.rank - 1] == "Fruit can improve meals.\n"
+    (source,) = item.occurrences
+    assert source.reference and source.reference.commit == oid
+    assert source.reference.reference_id == item.reranker.citation_reference_id
+    assert verify_citation(path, "fixture-pkg", "1", source.reference, source.quote) == source
+    missing = query(path, "fixture-pkg", "upload timeout", pin="3", trust=trust)
+    assert not missing.evidence and len(calls) == 2
+
+
+@pytest.mark.parametrize("failure", ["count", "nan", "boolean", "deadline"])
+def test_focused_second_pass_fails_closed(
+    indexed: tuple[Path, str, str], failure: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    def score(question: str, passages: Sequence[str]) -> list[Relevance]:
+        nonlocal calls
+        calls += 1
+        if calls == 1 or failure == "deadline":
+            return _scores(question, passages)
+        if failure == "count":
+            return []
+        return [Relevance(math.nan if failure == "nan" else True, False, False) for _ in passages]
+
+    if failure == "deadline":
+        monkeypatch.setattr("refbound.retrieval.monotonic", lambda: calls * 8.0)
+    result = query(
+        indexed[0],
+        "fixture-pkg",
+        "upload timeout",
+        pin="1",
+        embed_query=lambda _: _VECTOR,
+        representation=_REP,
+        trust=TrustRun(score, RerankSettings(profile="minilm-v1"), focused=True),
+    )
+    assert calls == 2 and not result.evidence and result.verdict == "RETRIEVAL_UNAVAILABLE"
+
+
+def test_focused_cli_excludes_decision_modes(
+    indexed: tuple[Path, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path, _, _ = indexed
+    materialize(path, "fixture-pkg", "1", 4, lambda texts: [_ACTUAL_VECTOR for _ in texts])
+    monkeypatch.setattr(
+        "refbound.embeddings.Embedder.embed", lambda _, values, **kwargs: [_ACTUAL_VECTOR]
+    )
+    monkeypatch.setattr(
+        "refbound.reranker.Reranker.score", lambda _, q, passages: _scores(q, passages)
+    )
+    args = [
+        "--db",
+        str(path),
+        "query",
+        "fixture-pkg",
+        "upload timeout",
+        "--version",
+        "1",
+        "--focused",
+    ]
+    assert main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["sufficiency"] == "not_assessed" and result["evidence"]
+    for flags in (
+        ["--limit", "11"],
+        ["--policy", "missing"],
+        ["--retrieval-only"],
+        ["--diagnostic-candidates"],
+        ["--mode", "bm25"],
+    ):
+        assert main([*args, *flags]) == 2

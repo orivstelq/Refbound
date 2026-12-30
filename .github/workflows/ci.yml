@@ -53,5 +53,6 @@ jobs:
           uv pip install --offline --no-deps --python "$python" "$scratch"/dist/*.whl
           "$python" -c 'import os, platform; assert platform.machine() == os.environ["EXPECTED_ARCH"]'
           cd "$scratch"
+          /usr/bin/time -p "$scratch/venv/bin/refbound" demo > "$scratch/first-query.json"
           "$python" "$GITHUB_WORKSPACE/probes/m6_package.py" "$scratch/install-check" \
             --dist "$scratch/dist"

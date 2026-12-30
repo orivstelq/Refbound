@@ -4,6 +4,7 @@ import hashlib
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from shutil import disk_usage
 from time import monotonic
 from urllib.request import urlopen
 
@@ -144,6 +145,26 @@ _LOCAL_RERANKER = (
 )
 
 
+def model_plan(kind: str) -> dict[str, int | str | bool]:
+    manifest = MODELS[kind]
+    size = sum(artifact.size for artifact in manifest.files)
+    return {
+        "profile": kind,
+        "repository": manifest.repository,
+        "artifact_revision": manifest.revision,
+        "files": len(manifest.files),
+        "download_bytes_upper_bound": size if kind != "reranker" else 0,
+        "artifact_disk_bytes": size,
+        "download_enabled": kind != "reranker",
+        "runtime": "Python 3.12, CPU (macOS arm64 or Linux x86-64); GPU not required",
+        "memory_guidance": (
+            "8 GiB system RAM tested for generation (about 2.4 GB peak RSS in the release probe)"
+            if kind == "generator"
+            else "Allow hundreds of MiB of process RAM; runtime use depends on batch size"
+        ),
+    }
+
+
 def verify_file(path: Path, artifact: Artifact) -> None:
     try:
         if path.resolve() != path or not path.is_file() or path.stat().st_size != artifact.size:
@@ -203,6 +224,11 @@ def provision(model: Model, directory: Path) -> None:
             if destination.exists() or destination.is_symlink():
                 verify_file(destination, artifact)
                 continue
+            if disk_usage(directory).free < artifact.size:
+                raise RefboundError(
+                    f"not enough free disk space for {artifact.path!r} ({artifact.size} bytes); "
+                    "free space or choose another --model-root"
+                )
             url = (
                 f"https://huggingface.co/{model.repository}/resolve/{model.revision}/"
                 f"{artifact.path}?download=true"

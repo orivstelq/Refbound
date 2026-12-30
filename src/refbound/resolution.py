@@ -343,6 +343,18 @@ def resolve_version(
             )
         with lockfile.open("rb") as file:
             raw = file.read(_LOCK_BYTES + 1)
+    except OSError:
+        return Resolution(
+            None,
+            "VERSION_UNAVAILABLE",
+            Diagnostic("LOCKFILE_UNREADABLE", "select a readable regular uv.lock file"),
+        )
+    return resolve_lock(name, raw, environment)
+
+
+def resolve_lock(name: str, raw: bytes, environment: Mapping[str, str] | None = None) -> Resolution:
+    """Resolve an exact entry from already bounded, operator-selected uv lock bytes."""
+    try:
         if len(raw) > _LOCK_BYTES:
             raise _unsupported()
         env: Mapping[str, str] = (

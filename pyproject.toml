@@ -4,8 +4,8 @@ build-backend = "uv_build"
 
 [project]
 name = "refbound"
-version = "1.0.0"
-description = "Exact-version documentation evidence and static Python API comparison"
+version = "1.1.0"
+description = "Local exact-version documentation evidence and Python dependency upgrade auditing"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "Apache-2.0"
@@ -18,13 +18,14 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "fastembed",
-    "griffe",
+    "fastembed==0.9.1",
+    "griffe==2.4.1",
     "markdown-it-py",
-    "mcp",
-    "onnxruntime",
+    "mcp==2.3.0",
+    "onnxruntime==1.32.0",
     "packaging",
     "sqlite-vec",
+    "tokenizers==0.23.3",
 ]
 
 [project.scripts]

@@ -1,6 +1,6 @@
 # Third-party licenses and attribution
 
-Refbound's original code, synthetic fixtures and SVG artwork are distributed under the repository's Apache-2.0 license. The distributions include Refbound source and its development policies. Dependencies are declared in package metadata and are installed separately. Their wheels retain their own licenses and notices. The dependency lock records transitive versions and distribution hashes. The CycloneDX inventory accompanies the experimental release.
+Refbound's original code, synthetic fixtures and SVG artwork are distributed under the repository's Apache-2.0 license. The distributions include Refbound source and its development policies. Dependencies are declared in package metadata and are installed separately. Their wheels retain their own licenses and notices. The dependency lock records transitive versions and distribution hashes. The CycloneDX inventory accompanies the engineering distribution.
 
 ## Direct runtime dependencies
 
@@ -14,9 +14,19 @@ Refbound's original code, synthetic fixtures and SVG artwork are distributed und
 | packaging | 26.4 | Apache-2.0 OR BSD-2-Clause |
 | sqlite-vec | 0.1.9 | Wheel metadata lists MIT and Apache-2.0. Preserve upstream terms and notices for the separately installed native extension. |
 
-Relevant separately installed transitive components include Hugging Face Tokenizers 0.23.3, which is Apache-2.0 upstream, NumPy 2.5.5, which declares BSD-3-Clause and additional bundled notices, and AnyIO 4.16.0, jsonschema 4.26.0, and Pydantic 2.14.4, which declare MIT. Use the component's distribution and upstream notices for any proposed vendoring. [Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE), [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt), [sqlite-vec](https://github.com/asg017/sqlite-vec)
+Relevant separately installed transitive components include Hugging Face Tokenizers 0.23.3 (Apache-2.0), Loguru 0.7.3 (MIT), NumPy 2.5.5 (BSD-3-Clause and additional bundled notices), and AnyIO 4.16.0, jsonschema 4.26.0, and Pydantic 2.14.4 (MIT). The locked Tokenizers and Loguru wheels declare their licenses through PyPI metadata classifiers. Use the component's distribution and upstream notices for any proposed vendoring. [Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE), [Loguru](https://github.com/Delgan/loguru/blob/0.7.3/LICENSE), [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt), [sqlite-vec](https://github.com/asg017/sqlite-vec)
 
 ## Models and tokenizer artifacts
+
+The [reasoning experiments](docs/v1.1-reasoning-development.md) use locally
+supplied artifacts outside the product. The
+[Qwen3.5-4B checkpoint](https://huggingface.co/Qwen/Qwen3.5-4B/tree/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a)
+and [Unsloth GGUF conversion](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523)
+declare Apache-2.0. See the [earlier local model study](docs/v1.1-semantic-development.md#larger-local-answer-selector)
+for Qwen3-4B-Instruct-2507 and llama.cpp, and the
+[development comparison](docs/v1.1-final-development.md) for the
+DeBERTa classifier. No model, tokenizer or server binary is bundled.
+
 
 - The BAAI BGE-small-en-v1.5 embedding model is provisioned from Qdrant's ONNX conversion at `aa8f8b060edb00e03bfdd08813a2949946c8ba55`. The conversion's model card declares MIT. [Pinned conversion](https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/tree/aa8f8b060edb00e03bfdd08813a2949946c8ba55), [Upstream model card](https://huggingface.co/BAAI/bge-small-en-v1.5)
 - The opt-in `minilm-v1` profile provisions `onnx/model.onnx`, tokenizer and configuration files directly from the [cross-encoder/ms-marco-MiniLM-L6-v2 repository](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a/onnx) at `233902d25c440f23af6f7d6e94d2946bac0bee0a`. The repository declares Apache-2.0.

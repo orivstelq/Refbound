@@ -128,14 +128,20 @@ def test_sdk_discovery_strict_contract_and_repeated_shutdown(
             assert client.server_capabilities.tools is not None
             tools = {item.name: item for item in (await client.list_tools()).tools}
             assert set(tools) == {
+                "inspect_dependencies",
+                "list_libraries",
                 "list_versions",
+                "search_documentation",
                 "query_evidence",
                 "compare_api",
                 "check_calls",
                 "verify_citation",
             }
             required = {
+                "inspect_dependencies": ["pyproject"],
+                "list_libraries": [],
                 "list_versions": [],
+                "search_documentation": ["package", "query", "version"],
                 "query_evidence": ["package", "query", "version"],
                 "compare_api": ["package", "from_version", "to_version", "symbol"],
                 "check_calls": [
@@ -158,6 +164,25 @@ def test_sdk_discovery_strict_contract_and_repeated_shutdown(
             assert all(branch["additionalProperties"] is False for branch in citation_schema)
             assert "chunk_sha256" in citation_schema[0]["required"]
             assert "blob_oid" in citation_schema[1]["required"]
+            registry = _content(await client.call_tool("list_libraries", {"package": "HTTPX"}))
+            assert {row["version"] for row in registry["libraries"][0]["releases"]} == {
+                "0.27.2",
+                "0.28.1",
+            }
+            lexical = _content(
+                await client.call_tool(
+                    "query_evidence",
+                    {"package": "demo", "query": "request", "version": _OLD, "mode": "bm25"},
+                )
+            )
+            assert lexical["scope"]["version"] == _OLD and lexical["sufficiency"] == "not_assessed"
+            metadata = _content(
+                await client.call_tool(
+                    "inspect_dependencies",
+                    {"pyproject": '[project]\ndependencies = ["httpx>=0.27"]'},
+                )
+            )
+            assert metadata["declarations"][0]["package"] == "httpx"
             found = _content(await client.call_tool("list_versions", {"package": "DEMO"}))
             assert [row["version"] for row in found["versions"]] == [_OLD, _NEW]
             assert all(row["api_snapshot"] == "complete" for row in found["versions"])
@@ -183,6 +208,22 @@ def test_evidence_parity_abstention_warnings_and_exact_scope(
     async def run() -> None:
         with (tmp_path / "server.log").open("w+") as log:
             async with _client(prepared, errlog=log) as client:
+                for mode in ("hybrid", "dense", "bm25", "bm25-scoped"):
+                    ranked = _content(
+                        await client.call_tool("search_documentation", {**_ARGS, "mode": mode})
+                    )
+                    assert ranked == _cli(
+                        prepared,
+                        "search",
+                        "Demo",
+                        _ARGS["query"],
+                        "--version",
+                        _NEW,
+                        "--mode",
+                        mode,
+                    )
+                    assert ranked["sufficiency"] == "not_assessed" and ranked["evidence"]
+                    assert not ranked["policy_fingerprint"] and not ranked["reranker_fingerprint"]
                 for _ in range(3):
                     answer = _content(await client.call_tool("query_evidence", _ARGS))
                     assert answer == expected
@@ -343,7 +384,7 @@ def test_doctor_and_database_read_only(prepared: Path, tmp_path: Path) -> None:
                 for tool, arguments in (("list_versions", {}), ("compare_api", _COMPARE)):
                     data = _content(await client.call_tool(tool, arguments), error=True)
                     assert data["diagnostics"][0]["code"] == "INDEX_UNAVAILABLE"
-                assert len((await client.list_tools()).tools) == 5
+                assert len((await client.list_tools()).tools) == 8
 
     asyncio.run(run())
     assert not (tmp_path / "missing.sqlite").exists()

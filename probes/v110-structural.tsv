@@ -1,0 +1,9 @@
+package	symbol	path	before_lines	after_lines	label	impact	call	before	after	rubric
+click	click.ParamType.get_metavar	src/click/types.py	85	92	PARAMETER_ADDED	BREAKING	click.ParamType.get_metavar(param_type, parameter)	binds	rejects	The new required ctx argument invalidates the older explicit unbound method call.
+click	click.Parameter.make_metavar	src/click/core.py	2213	2208	PARAMETER_ADDED	BREAKING	click.Parameter.make_metavar(parameter)	binds	rejects	The new required ctx argument invalidates the older explicit unbound method call.
+flask	flask.make_response	src/flask/helpers.py	132	127	UNCHANGED	NON_BREAKING	flask.make_response('empty', 204)	binds	binds	The variadic positional signature still accepts two positional arguments; the result is not executed.
+flask	flask.jsonify	src/flask/json/__init__.py	138	138	UNCHANGED	NON_BREAKING	flask.jsonify(**payload)	unknown	unknown	The declaration is unchanged. An unknown mapping expansion does not establish an exact written call shape.
+fastapi	fastapi.APIRouter.include_router	fastapi/routing.py	745-760	782-797	UNCHANGED	NON_BREAKING	fastapi.APIRouter.include_router(parent, child, prefix='/v2')	binds	binds	The explicit unbound receiver, child router and keyword prefix bind on both sides.
+fastapi	fastapi.BackgroundTasks.add_task	fastapi/background.py	1	1	UNKNOWN	UNKNOWN	fastapi.BackgroundTasks.add_task(tasks, callback)	unknown	unknown	The declaration comes from a separately installed dependency, outside the static snapshot.
+httpx	httpx.URL.copy_with	httpx/_urls.py	343	327	UNCHANGED	NON_BREAKING	httpx.URL.copy_with(url, scheme='https')	binds	binds	Both unbound signatures include self and accept arbitrary keywords.
+httpx	httpx.QueryParams.get	httpx/_urls.py	512	512	UNCHANGED	NON_BREAKING	httpx.QueryParams.get(params)	rejects	rejects	Without the required key neither unbound method signature binds.

@@ -1,15 +1,19 @@
 """Exact-version structural API comparisons independent of model inference."""
 
+import ast
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
+from textwrap import dedent
 
 import griffe
 
+from refbound.annotations import optional_equivalent
 from refbound.api_store import (
     ApiCitation,
     ApiInventory,
     ApiScope,
+    _verify_blob,
     check_inventory,
     citations,
     get_inventory,
@@ -62,6 +66,29 @@ class Comparison:
     after: Endpoint
     changes: tuple[Change, ...]
     diagnostics: tuple[Diagnostic, ...] = ()
+
+
+def known_noncallable(endpoint: Endpoint) -> bool:
+    """Prove a literal assignment from cited source, not an annotation or inferred value."""
+    symbol = endpoint.symbol
+    if (
+        endpoint.status != "PRESENT"
+        or symbol is None
+        or symbol.kind != "attribute"
+        or symbol.concerns
+        or any(issue.code == "DYNAMIC_NAMESPACE" for issue in endpoint.issues)
+    ):
+        return False
+    for citation in endpoint.evidence:
+        if citation.reference.role == "definition":
+            try:
+                (statement,) = ast.parse(dedent(citation.quote)).body
+            except (ValueError, SyntaxError, RecursionError):
+                return False
+            return isinstance(statement, ast.Assign | ast.AnnAssign) and isinstance(
+                statement.value, ast.Constant | ast.Dict | ast.List | ast.Set | ast.Tuple
+            )
+    return False
 
 
 def _in_scope(name: str, prefix: str) -> bool:
@@ -277,10 +304,29 @@ def _parameters(name: str, old: tuple[Parameter, ...], new: tuple[Parameter, ...
             keyword = b.kind in _KEY or b.kind == "var_keyword"
             loses_position = old_position and not positional
             loses_keyword = old_keyword and not keyword
-            rejected = (loses_keyword and not have_kwargs) or (
-                loses_position
-                and not have_args
-                and (a.kind == "var_positional" or len(old_positions) > len(new_positions))
+            # A keyword caught by **kwargs cannot fill a required positional-only
+            # slot. Conversely, widening a parameter can make a previously
+            # legal positional argument plus keyword bind the same slot twice.
+            duplicate = b.kind == "positional_or_keyword" and (
+                (a.kind == "positional_only" and any(p.kind == "var_keyword" for p in old))
+                or (a.kind == "keyword_only" and any(p.kind == "var_positional" for p in old))
+            )
+            rejected = (
+                duplicate
+                or (loses_keyword and (not have_kwargs or b.required))
+                or (
+                    loses_position
+                    and (
+                        b.required
+                        or (
+                            not have_args
+                            and (
+                                a.kind == "var_positional"
+                                or len(old_positions) > len(new_positions)
+                            )
+                        )
+                    )
+                )
             )
             if rejected:
                 impact, basis = "BREAKING", "a previously supported argument form no longer binds"
@@ -354,14 +400,22 @@ def structural_changes(name: str, before: Endpoint, after: Endpoint) -> tuple[Ch
     assert a is not None and b is not None
     changes = []
     if a.kind != b.kind:
+        lost_callability = (
+            a.kind in {"class", "function", "method", "constructor"}
+            and a.parameters is not None
+            and not a.concerns
+            and known_noncallable(after)
+        )
         changes.append(
             Change(
                 "SYMBOL_KIND_CHANGED",
-                "POTENTIALLY_BREAKING",
+                "BREAKING" if lost_callability else "POTENTIALLY_BREAKING",
                 name,
                 a.kind,
                 b.kind,
-                "the public declaration has a different structural kind",
+                "a callable declaration was replaced by a noncallable literal"
+                if lost_callability
+                else "the public declaration has a different structural kind",
             )
         )
     elif a.kind in {"class", "function", "method", "constructor"}:
@@ -461,6 +515,62 @@ def structural_changes(name: str, before: Endpoint, after: Endpoint) -> tuple[Ch
     )
 
 
+def _module_bytes(db: sqlite3.Connection, endpoint: Endpoint) -> bytes:
+    for item in endpoint.evidence:
+        ref = item.reference
+        if ref.role != "definition":
+            continue
+        binding = lookup_version(db, ref.package, ref.version)
+        if binding is None or binding.commit != ref.commit:
+            raise RefboundError("annotation source binding changed")
+        row = db.execute(
+            "SELECT original FROM api_files WHERE snapshot_id=? AND package=? AND path=?",
+            (binding.snapshot_id, ref.package, ref.source_path),
+        ).fetchone()
+        if not row:
+            raise RefboundError("missing annotation source")
+        data: bytes = row[0]
+        _verify_blob(ref.commit, ref.blob_oid, ref.source_sha256, data)
+        return data
+    return b""
+
+
+def _compare_declarations(
+    db: sqlite3.Connection, name: str, before: Endpoint, after: Endpoint
+) -> tuple[Change, ...]:
+    changes = structural_changes(name, before, after)
+    if not any(
+        c.label == "ANNOTATION_CHANGED" and c.before and c.after and "|" in c.before + c.after
+        for c in changes
+    ):
+        return changes
+    # Constructors may have signatures in a different defining module.
+    if any(
+        any(e.reference.role == "signature" for e in side.evidence)
+        or not any(e.reference.role == "definition" for e in side.evidence)
+        for side in (before, after)
+    ):
+        return changes
+    old, new = _module_bytes(db, before), _module_bytes(db, after)
+    return tuple(
+        c
+        for c in changes
+        if not (
+            c.label == "ANNOTATION_CHANGED"
+            and c.before
+            and c.after
+            and optional_equivalent(c.before, c.after, old, new)
+        )
+    ) or (
+        Change(
+            "UNCHANGED",
+            "NON_BREAKING",
+            name,
+            basis="equivalent optional type notation in static declarations",
+        ),
+    )
+
+
 def compare(database: Path, package: str, old: str, new: str, symbol: str) -> Comparison:
     return compare_many(database, package, old, new, (symbol,))[0]
 
@@ -476,6 +586,6 @@ def compare_many(
         version = schema_version(db)
         for name in names:
             before, after = (_endpoint(db, package, pin, name, inventories) for pin in (old, new))
-            changes = structural_changes(name, before, after)
+            changes = _compare_declarations(db, name, before, after)
             reports.append(Comparison(1, version, package, name, before, after, changes))
     return reports

@@ -315,11 +315,20 @@ def _publish(db: sqlite3.Connection, binding: Binding, prepared: Prepared) -> No
             for blob in prepared.blobs
         ),
     )
-    files = {blob.path: line_offsets(blob.raw) for blob in prepared.blobs}
-    for symbol in prepared.symbols:
-        if symbol.name != info.import_package and not symbol.name.startswith(
-            info.import_package + "."
-        ):
+    _insert_symbols(db, binding, prepared.metadata.import_package, prepared.blobs, prepared.symbols)
+
+
+def _insert_symbols(
+    db: sqlite3.Connection,
+    binding: Binding,
+    import_package: str,
+    blobs: tuple[GitBlob, ...],
+    symbols: tuple[Symbol, ...],
+) -> None:
+    key = (binding.snapshot_id, binding.package)
+    files = {blob.path: line_offsets(blob.raw) for blob in blobs}
+    for symbol in symbols:
+        if symbol.name != import_package and not symbol.name.startswith(import_package + "."):
             raise RefboundError("static symbol is outside the selected import surface")
         db.execute(
             "INSERT INTO api_symbols VALUES (?, ?, ?, ?)",
@@ -337,6 +346,43 @@ def _publish(db: sqlite3.Connection, binding: Binding, prepared: Prepared) -> No
                 "INSERT INTO api_locations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (*key, symbol.name, location.role, location.path, start, end, first, last),
             )
+
+
+def _add_call_protocol(
+    db: sqlite3.Connection, binding: Binding, existing: ApiInventory, prepared: Prepared
+) -> None:
+    """Extend a legacy inventory without invalidating its earlier citation references."""
+    info = prepared.metadata
+    key = (binding.snapshot_id, binding.package)
+    old = dict(
+        db.execute("SELECT name, shape FROM api_symbols WHERE snapshot_id = ? AND package = ?", key)
+    )
+    new = {symbol.name: symbol for symbol in prepared.symbols}
+    added = new.keys() - old.keys()
+    if (
+        (
+            existing.import_package,
+            existing.source_root,
+            existing.mapping_basis,
+            existing.analyzer,
+            existing.files,
+        )
+        != (info.import_package, info.source_root, info.mapping_basis, info.analyzer, info.files)
+        or not added
+        or any(not name.endswith(".__call__") for name in added)
+        or any(
+            name not in new or data != stable_json(asdict(new[name])) for name, data in old.items()
+        )
+        or tuple(issue for issue in info.issues if issue.scope not in added) != existing.issues
+    ):
+        raise RefboundError("a different static analysis is already published for this snapshot")
+    _insert_symbols(
+        db, binding, info.import_package, prepared.blobs, tuple(new[name] for name in sorted(added))
+    )
+    db.execute(
+        "UPDATE api_snapshots SET issues = ?, symbols = ? WHERE snapshot_id = ? AND package = ?",
+        (stable_json([asdict(issue) for issue in info.issues]), info.symbols, *key),
+    )
 
 
 def build_api(
@@ -366,11 +412,9 @@ def build_api(
         migrate(db, SCHEMA_VERSION)
         existing = get_inventory(db, binding)
         if existing is not None:
-            if existing != prepared.metadata:
-                raise RefboundError(
-                    "a different static analysis is already published for this snapshot"
-                )
             check_inventory(db, binding, existing)
+            if existing != prepared.metadata:
+                _add_call_protocol(db, binding, existing, prepared)
         else:
             _publish(db, binding, prepared)
         return BuildResult(
@@ -378,7 +422,7 @@ def build_api(
             schema_version(db),
             prepared.metadata,
             prepared.metadata.completeness,
-            existing is not None,
+            existing == prepared.metadata,
         )
 
 

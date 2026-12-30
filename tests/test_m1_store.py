@@ -56,6 +56,9 @@ def make_repo(path: Path, *, sha256: bool = False) -> Path:
     git(path, "config", "user.name", "Synthetic Fixture")
     git(path, "config", "user.email", "fixture@example.invalid")
     git(path, "config", "core.autocrlf", "false")
+    # Ingestion starts immediately after commit. Do not race detached Git
+    # maintenance for the fixture's object directory.
+    git(path, "config", "maintenance.auto", "false")
     return path
 
 
@@ -472,10 +475,10 @@ def test_source_preparation_precedes_database_write(
 ) -> None:
     repo, _, _ = history
 
-    def prepare(path: Path, ref: str, limits: Limits) -> Snapshot:
+    def prepare(path: Path, ref: str, limits: Limits, sources: tuple[str, ...] = ()) -> Snapshot:
         with connection(db_path, "rw") as db, transaction(db, write=True):
             assert db.in_transaction
-        return prepare_snapshot(path, ref, limits)
+        return prepare_snapshot(path, ref, limits, sources)
 
     monkeypatch.setattr(store, "prepare_snapshot", prepare)
     assert index(db_path, repo, "v1", "1").version == "1"

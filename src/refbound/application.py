@@ -11,7 +11,13 @@ from refbound.api_compare import Comparison, compare
 from refbound.api_store import ApiReference, verify_api_citation
 from refbound.embeddings import REPRESENTATION, Embedded
 from refbound.inputs import InputError
-from refbound.policy import Calibration, load_policy, require_compatible, retrieval_fingerprint
+from refbound.policy import (
+    WINDOW_RULES,
+    Calibration,
+    load_policy,
+    require_compatible,
+    retrieval_fingerprint,
+)
 from refbound.ranking import RetrievalSettings
 from refbound.reranker import RerankSettings
 from refbound.retrieval import Mode, QueryResult, TrustRun, query
@@ -27,7 +33,9 @@ def configured_policy(
     require_compatible(
         policy,
         REPRESENTATION.fingerprint(),
-        retrieval_fingerprint("hybrid", retrieval, reranker, True),
+        retrieval_fingerprint(
+            "hybrid", retrieval, reranker, True, contextual=policy.decision_rules == WINDOW_RULES
+        ),
         reranker,
     )
     return policy

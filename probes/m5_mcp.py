@@ -177,6 +177,7 @@ async def measure(
                 discovery = (perf_counter() - connected) * 1000
                 assert {tool.name for tool in tools} == {
                     "list_versions",
+                    "search_documentation",
                     "query_evidence",
                     "compare_api",
                     "check_calls",

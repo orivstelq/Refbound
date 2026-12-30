@@ -10,11 +10,14 @@ from typing import Literal
 
 from refbound.database import BASE_SCHEMA_VERSION, connection, schema_version, transaction
 from refbound.embeddings import REPRESENTATION, Embedded
+from refbound.focus import FOCUS_POOL, focused_inputs
 from refbound.inputs import InputError, Limits, RefboundError
 from refbound.lifecycle import status_question
 from refbound.policy import (
     LIFECYCLE_RULES,
+    PROPOSITION_RULES,
     SCOPED_RULES,
+    WINDOW_RULES,
     Calibration,
     DecisionSignals,
     decide,
@@ -36,6 +39,7 @@ from refbound.resolution import Diagnostic, resolve_version
 from refbound.scoped_bm25 import ScopeBudgetExceeded, scoped_matches
 from refbound.signals import candidate_signals, facets, reranker_input, warnings
 from refbound.store import Binding, Citation, citations, lookup_version
+from refbound.support import contextual_decision
 from refbound.vectors import (
     Representation,
     find_representation,
@@ -45,6 +49,7 @@ from refbound.vectors import (
 )
 
 Mode = Literal["hybrid", "bm25", "bm25-scoped", "dense"]
+Trace = Callable[[str, object], None]
 RESPONSE_SCHEMA_VERSION = 2
 
 
@@ -56,6 +61,8 @@ class TrustRun:
     diagnostic_candidates: bool = False
     calibration: Calibration | None = None
     policy_error: str | None = None
+    trace: Trace | None = None
+    focused: bool = False
 
 
 @dataclass(frozen=True)
@@ -283,6 +290,22 @@ def query(
     cap = settings.result_limit if result_limit is None else result_limit
     if type(cap) is not int or not 1 <= cap <= 30:
         raise InputError("query result limit must be an integer from 1 to 30")
+    if (
+        trust
+        and trust.focused
+        and (
+            mode != "hybrid"
+            or trust.settings.profile != "minilm-v1"
+            or cap > FOCUS_POOL
+            or trust.policy_path is not None
+            or trust.calibration is not None
+            or trust.policy_error is not None
+            or trust.diagnostic_candidates
+        )
+    ):
+        raise InputError(
+            "focused ranking requires uncalibrated MiniLM hybrid retrieval and limit <= 10"
+        )
     requested_package, requested_version = package[:200], pin[:128] if pin is not None else None
     resolution = resolve_version(package, pin, lockfile)
     scope = None
@@ -328,7 +351,9 @@ def query(
         ticks += 1
         return int(ticks > 5000)
 
-    with connection(path) as db, transaction(db):
+    # FTS5 and source validation do not use vec0. Avoid loading native vector
+    # code or hashing its binary for lexical-only read connections.
+    with connection(path, vectors=mode in {"dense", "hybrid"}) as db, transaction(db):
         database_version = schema_version(db)
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 8 * 1024 * 1024)
         db.set_progress_handler(sql_budget, 1000)
@@ -370,7 +395,9 @@ def query(
                     channels["dense"] = dense_matches(
                         db, scope, rep_id, count, embedded.vector, settings
                     )
-            if mode == "bm25-scoped":
+            if mode == "bm25-scoped" or (
+                mode == "hybrid" and (trust is None or trust.settings.profile == "minilm-v1")
+            ):
                 channels["bm25"] = scoped_matches(db, scope.snapshot_id, expression, candidate_cap)
             elif mode != "dense":
                 channels["bm25"] = bm25_matches(
@@ -383,7 +410,15 @@ def query(
             fused = weighted_rrf(channels, settings.weights(), settings.rrf_k)
             results = []
             pool_size = trust.settings.candidate_limit if trust is not None else cap
-            check_history = trust is not None and any(status_question(f) for f in facets(question))
+            if trust is not None and trust.trace is not None:
+                trust.trace(
+                    "retrieval",
+                    {"channels": channels, "fused": fused, "rerank_pool_size": pool_size},
+                )
+            check_history = trust is not None and (
+                trust.settings.profile == "minilm-v1"
+                or any(status_question(f) for f in facets(question))
+            )
             for rank, item in enumerate(fused[:pool_size], start=1):
                 try:
                     count, sources = citations(
@@ -466,7 +501,13 @@ def _trust_result(
             require_compatible(
                 policy,
                 baseline.representation_fingerprint or "",
-                retrieval_fingerprint(baseline.mode, settings, trust.settings, include_symbols),
+                retrieval_fingerprint(
+                    baseline.mode,
+                    settings,
+                    trust.settings,
+                    include_symbols,
+                    contextual=policy.decision_rules == WINDOW_RULES,
+                ),
                 trust.settings,
             )
             result = replace(
@@ -476,9 +517,30 @@ def _trust_result(
             return _trust_failure(result, "POLICY_INCOMPATIBLE", str(error))
 
     try:
+        started = monotonic()
         reranked, relevance = _rerank(question, baseline.evidence, trust)
     except RefboundError as error:
         return _trust_failure(result, "RERANKER_UNAVAILABLE", str(error))
+    if trust.focused or (policy and policy.decision_rules == WINDOW_RULES):
+        # Keep raw model scores and ranks for the calibrated margin. The
+        # final order governs both retrieval and the parent selection pool.
+        reranked = tuple(
+            replace(item, final_rank=i)
+            for i, item in enumerate(sorted(reranked, key=_context_rank), 1)
+        )
+        relevance = tuple(relevance[item.reranker.rank - 1] for item in reranked if item.reranker)
+    if trust.focused:
+        try:
+            reranked = _focused_order(question, reranked[:FOCUS_POOL], trust, started)
+        except RefboundError as error:
+            return _trust_failure(result, "RERANKER_UNAVAILABLE", str(error))
+        note = Diagnostic(
+            "FOCUSED_RANKING",
+            "Uncalibrated two-pass mean. Reranker metadata describes the parent.",
+        )
+        result = replace(result, diagnostics=(*result.diagnostics, note))
+    if trust.trace is not None:
+        trust.trace("reranking", {"seconds": monotonic() - started, "candidates": reranked})
     if policy is None:
         return replace(result, evidence=reranked[:limit])
 
@@ -501,7 +563,7 @@ def _trust_result(
     ]
     hints = query_symbols(question, None) - ({symbol} if symbol else set())
     decision = decide(
-        rows,
+        sorted(rows, key=lambda row: -row.relevance.score),
         parts,
         symbol,
         hints,
@@ -510,11 +572,29 @@ def _trust_result(
         limit,
         scoped_sources=(
             {item.candidate_id: item.occurrences[0] for item in reranked}
-            if policy.decision_rules in (SCOPED_RULES, LIFECYCLE_RULES)
+            if policy.decision_rules
+            in (SCOPED_RULES, LIFECYCLE_RULES, PROPOSITION_RULES, WINDOW_RULES)
             else None
         ),
-        resolve_lifecycle=policy.decision_rules == LIFECYCLE_RULES,
+        resolve_lifecycle=policy.decision_rules
+        in (LIFECYCLE_RULES, PROPOSITION_RULES, WINDOW_RULES),
+        resolve_propositions=policy.decision_rules in (PROPOSITION_RULES, WINDOW_RULES),
+        trace=trust.trace,
     )
+    if policy.decision_rules == WINDOW_RULES:
+        try:
+            decision = contextual_decision(
+                decision,
+                rows,
+                {item.candidate_id: item.occurrences[0] for item in reranked},
+                parts,
+                trust.score,
+                limit,
+                started + trust.settings.time_budget_seconds,
+                trust.trace,
+            )
+        except RefboundError as error:
+            return _trust_failure(result, "RERANKER_UNAVAILABLE", str(error))
     accepted_items = (item for item in reranked if item.candidate_id in decision.accepted)
     accepted = tuple(
         replace(
@@ -545,15 +625,7 @@ def _rerank(
     scores = trust.score(question, [reranker_input(item.occurrences[0]) for item in candidates])
     if monotonic() >= deadline:
         raise RefboundError("reranker exceeded its time budget")
-    if len(scores) != len(candidates) or any(
-        not isinstance(score, Relevance)
-        or type(score.score) not in {int, float}
-        or not math.isfinite(score.score)
-        or type(score.query_truncated) is not bool
-        or type(score.passage_truncated) is not bool
-        for score in scores
-    ):
-        raise RefboundError("invalid reranker output count or score")
+    _validate_scores(scores, len(candidates))
     ranked = sorted(
         zip(candidates, scores, strict=True),
         key=lambda pair: (
@@ -581,6 +653,62 @@ def _rerank(
             )
         )
     return tuple(items), tuple(score for _, score in ranked)
+
+
+def _validate_scores(scores: list[Relevance], count: int) -> None:
+    if len(scores) != count or any(
+        not isinstance(score, Relevance)
+        or type(score.score) not in {int, float}
+        or not math.isfinite(score.score)
+        or type(score.query_truncated) is not bool
+        or type(score.passage_truncated) is not bool
+        for score in scores
+    ):
+        raise RefboundError("invalid reranker output count or score")
+
+
+def _focused_order(
+    question: str, candidates: tuple[Evidence, ...], trust: TrustRun, started: float
+) -> tuple[Evidence, ...]:
+    if not candidates:
+        return ()
+    parents = tuple(item.occurrences[0] for item in candidates)
+    inputs = focused_inputs(question, parents)
+    deadline = started + trust.settings.time_budget_seconds
+    if monotonic() >= deadline:
+        raise RefboundError("reranker exceeded its time budget")
+    # The first pass already scored this exact query and full occurrence.
+    # Never reuse by chunk ID alone, since the heading and occurrence can differ.
+    changed = [i for i, parent in enumerate(parents) if inputs[i] != reranker_input(parent)]
+    scores = trust.score(question, [inputs[i] for i in changed]) if changed else []
+    if monotonic() >= deadline:
+        raise RefboundError("reranker exceeded its time budget")
+    _validate_scores(scores, len(changed))
+    fresh = {
+        candidates[i].candidate_id: score.score for i, score in zip(changed, scores, strict=True)
+    }
+
+    def mean(item: Evidence) -> float:
+        assert item.reranker is not None
+        original = item.reranker.score
+        return original / 2 + fresh.get(item.candidate_id, original) / 2
+
+    # Stable ties retain the contextual order. Only the full verified occurrence
+    # scored in both passes is returned, never its temporary scoring view.
+    ranked = sorted(candidates, key=mean, reverse=True)
+    return tuple(
+        replace(item, final_rank=i, occurrences=item.occurrences[:1])
+        for i, item in enumerate(ranked, 1)
+    )
+
+
+def _context_rank(item: Evidence) -> tuple[float, int]:
+    """Back off to scoped lexical rank when the model saw only a prefix."""
+    match = item.reranker
+    assert match is not None
+    lexical = item.components.get("bm25")
+    bonus = 6.0 / (1 + lexical.rank) if lexical and match.passage_truncated else 0.0
+    return -(match.score + bonus), match.rank
 
 
 def _trust_failure(result: QueryResult, code: str, reason: str) -> QueryResult:

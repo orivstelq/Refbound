@@ -91,7 +91,11 @@ def schema_version(db: sqlite3.Connection) -> int:
 
 
 @contextmanager
-def connection(path: Path, mode: Literal["ro", "rw", "rwc"] = "ro") -> Iterator[sqlite3.Connection]:
+def connection(
+    path: Path, mode: Literal["ro", "rw", "rwc"] = "ro", *, vectors: bool = True
+) -> Iterator[sqlite3.Connection]:
+    if not vectors and mode != "ro":
+        raise ValueError("only read-only queries can omit the vector module")
     try:
         db = sqlite3.connect(
             path.resolve().as_uri() + f"?mode={mode}",
@@ -113,7 +117,8 @@ def connection(path: Path, mode: Literal["ro", "rw", "rwc"] = "ro") -> Iterator[
             version = schema_version(db)
         if mode != "rwc" and version < BASE_SCHEMA_VERSION:
             raise RefboundError(f"database schema {version} requires init before use")
-        _load_vec(db)
+        if vectors:
+            _load_vec(db)
         if mode == "ro":
             db.execute("PRAGMA query_only = ON")
         yield db

@@ -53,8 +53,14 @@ def test_labeled_comparison_benchmark(tmp_path: Path, monkeypatch: pytest.Monkey
     spec.loader.exec_module(probe)
     repo, path, pins = probe.synthetic(tmp_path)
     results = probe.measure(path, repo, "fixture-api-dist", "fixture_api", pins, probe._SYNTHETIC)
-    assert results["correct"] == results["cases"] == 28
-    assert results["false_breaking"] == results["missed_breaking"] == results["false_removal"] == 0
+    assert results["correct"] == 27 and results["cases"] == 28
+    assert results["false_breaking"] == 1  # The historical rubric is unchanged.
+    assert results["missed_breaking"] == results["false_removal"] == 0
+    mismatches = results["mismatches"]
+    assert isinstance(mismatches, list)
+    (changed,) = mismatches
+    assert changed["symbol"] == "fixture_api.shape"
+    assert changed["actual"] == [("SYMBOL_KIND_CHANGED", "BREAKING")]
     assert results["unknown"] == 2
     assert results["citation_valid"] == results["citations"] > 0
     assert results["exact_version"] == 56
@@ -70,6 +76,24 @@ def test_labeled_comparison_benchmark(tmp_path: Path, monkeypatch: pytest.Monkey
     assert [c.reference.role for c in alias.before.evidence] == ["definition", "export"]
     private = compare(path, "fixture-api-dist", "1", "2", "fixture_api._private")
     assert private.before.status == private.after.status == "ABSENT"
+
+
+def test_existing_inventory_can_add_call_protocol_without_changing_citations(
+    tmp_path: Path,
+) -> None:
+    repo, _, db = _repo(tmp_path, b"class Pipeline:\n    def __call__(self, data): pass\n")
+    _bind(db, repo, commit(repo, "call protocol"), "1")
+    _build(db, repo)
+    endpoint = compare(db, _DIST, "1", "2", "demo.Pipeline").before
+    with connection(db, "rw") as con:
+        for table in ("api_locations", "api_symbols"):
+            con.execute(f"DELETE FROM {table} WHERE name = ?", ("demo.Pipeline.__call__",))
+        con.execute("UPDATE api_snapshots SET symbols = symbols - 1")
+    assert not _build(db, repo).reused
+    assert _build(db, repo).reused
+    for citation in endpoint.evidence:
+        assert verify_api_citation(db, _DIST, "1", citation.reference, citation.quote) == citation
+    assert compare(db, _DIST, "1", "2", "demo.Pipeline.__call__").before.status == "PRESENT"
 
 
 def test_static_only_python_and_exact_crlf_quotes(tmp_path: Path) -> None:

@@ -224,3 +224,19 @@ def grounded_claim(
     if len(matches) == 1:
         return matches[0]
     return next((claim for claim in proposals if claim in matches), None)
+
+
+def excerpt_choices(
+    facets: tuple[str, ...], sources: dict[str, Citation]
+) -> tuple[tuple[tuple[str, str], ...], ...]:
+    return tuple(
+        tuple(
+            dict.fromkeys(
+                (key, text)
+                for key, source in sources.items()
+                for text in _excerpts(facet, source)
+                if _safe(text)
+            )
+        )[:8]
+        for facet in facets
+    )

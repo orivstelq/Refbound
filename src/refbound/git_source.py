@@ -268,7 +268,9 @@ def safe_source_path(path: str) -> bool:
     )
 
 
-def _tree_files(tree: bytes, oid_length: int) -> tuple[list[tuple[str, str, int]], set[str]]:
+def _tree_files(
+    tree: bytes, oid_length: int, *, skip_links: bool
+) -> tuple[list[tuple[str, str, int]], set[str]]:
     if tree and not tree.endswith(b"\0"):
         raise RefboundError("malformed Git tree listing")
     files: list[tuple[str, str, int]] = []
@@ -293,13 +295,19 @@ def _tree_files(tree: bytes, oid_length: int) -> tuple[list[tuple[str, str, int]
         if (mode, kind, raw_size) == (b"040000", b"tree", b"-"):
             trees.add(oid)
             continue
+        if skip_links and (
+            (mode == b"120000" and kind == b"blob" and raw_size.isdigit())
+            or (mode, kind, raw_size) == (b"160000", b"commit", b"-")
+        ):
+            # A scoped import never selects these objects or opens their targets.
+            continue
         if mode not in {b"100644", b"100755"} or kind != b"blob" or not raw_size.isdigit():
             raise RefboundError(f"unsupported Git tree entry at {path!r}; use regular files")
         files.append((path, oid, int(raw_size)))
     return sorted(files), trees
 
 
-def _validate_raw_tree(tree: bytes, oid_width: int) -> None:
+def _validate_raw_tree(tree: bytes, oid_width: int, *, skip_links: bool) -> None:
     offset = 0
     names: set[bytes] = set()
     while offset < len(tree):
@@ -308,7 +316,10 @@ def _validate_raw_tree(tree: bytes, oid_width: int) -> None:
             raise RefboundError("malformed raw Git tree")
         mode, _, name = tree[offset:end].partition(b" ")
         if (
-            mode not in {b"40000", b"100644", b"100755"}
+            (
+                mode not in {b"40000", b"100644", b"100755"}
+                and not (skip_links and mode in {b"120000", b"160000"})
+            )
             or not name
             or b"/" in name
             or name in names
@@ -319,7 +330,12 @@ def _validate_raw_tree(tree: bytes, oid_width: int) -> None:
 
 
 def read_snapshot(
-    repo: Path, ref: str, limits: Limits, select: Callable[[tuple[str, ...]], set[str]]
+    repo: Path,
+    ref: str,
+    limits: Limits,
+    select: Callable[[tuple[str, ...]], set[str]],
+    *,
+    skip_links: bool = False,
 ) -> GitSnapshot:
     """Select regular paths from a verified Git tree, then verify and bound their blobs."""
 
@@ -413,14 +429,14 @@ def read_snapshot(
             raise RefboundError("invalid Git commit object digest or root tree")
         root_tree = _read_oid(header[5:], length)
         tree = git("ls-tree", "-r", "-t", "-l", "-z", "--full-tree", commit, limit=_TREE_BYTES)
-        files, tree_oids = _tree_files(tree, length)
+        files, tree_oids = _tree_files(tree, length, skip_links=skip_links)
         tree_budget = _TREE_BYTES
         for tree_oid in sorted(tree_oids | {root_tree}):
             raw_tree = git("cat-file", "tree", tree_oid, limit=tree_budget)
             tree_budget -= len(raw_tree)
             if git_object_digest(algorithm, "tree", raw_tree) != tree_oid:
                 raise RefboundError("invalid Git tree object digest")
-            _validate_raw_tree(raw_tree, length // 2)
+            _validate_raw_tree(raw_tree, length // 2, skip_links=skip_links)
         wanted = select(tuple(path for path, _, _ in files))
         selected = [(path, oid, size) for path, oid, size in files if path in wanted]
         if len(selected) != len(wanted):
@@ -442,14 +458,38 @@ def read_snapshot(
     return GitSnapshot(commit, source_ref, tuple(blobs))
 
 
-def prepare_snapshot(repo: Path, ref: str, limits: Limits) -> Snapshot:
+def prepare_snapshot(
+    repo: Path, ref: str, limits: Limits, sources: tuple[str, ...] = ()
+) -> Snapshot:
     deadline = monotonic() + limits.prepare_seconds
-    snapshot = read_snapshot(
-        repo,
-        ref,
-        limits,
-        lambda paths: {path for path in paths if path.lower().endswith((".md", ".markdown"))},
-    )
+    if len(sources) > 64 or any(not safe_source_path(path.removesuffix("/")) for path in sources):
+        raise InputError("provide up to 64 safe documentation paths or directory prefixes")
+
+    def select(paths: tuple[str, ...]) -> set[str]:
+        if not sources:
+            return {path for path in paths if path.lower().endswith((".md", ".markdown"))}
+        eligible = [
+            path
+            for path in paths
+            if path.lower().endswith((".md", ".markdown", ".rst", ".txt", ".mdx"))
+        ]
+        selected: set[str] = set()
+        for source in sources:
+            matches = (
+                {
+                    path
+                    for path in eligible
+                    if path.startswith(source) and not path.lower().endswith(".txt")
+                }
+                if source.endswith("/")
+                else {path for path in eligible if path == source}
+            )
+            if not matches:
+                raise RefboundError(f"no supported regular documentation files at {source!r}")
+            selected.update(matches)
+        return selected
+
+    snapshot = read_snapshot(repo, ref, limits, select, skip_links=bool(sources))
     documents = []
     remaining = limits.chunks
     for blob in snapshot.blobs:

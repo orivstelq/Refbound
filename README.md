@@ -3,11 +3,13 @@
   <img src="docs/assets/refbound.svg" width="300" alt="Refbound">
 </picture>
 
-Refbound answers questions from the Markdown documentation of an exact Python package version. It also retrieves citable passages and compares static API declarations across releases.
+Refbound is local-first documentation and dependency intelligence for exact Python package versions. Search committed documentation, replay source citations, and check direct Python call sites before an upgrade.
 
-**Experimental software.** Evaluation labels were assistant-authored from pinned source material. Independent human review is pending. The evidence policy is development-calibrated, and held-out evaluation has not been performed. Citation integrity does not establish semantic entailment. Static API comparison does not establish behavioral compatibility. [Experimental publication policy](docs/release-readiness.md)
+The [1.1 engineering scope](docs/engineering-publication.md) covers retrieval, evidence inspection and static analysis. Start with `refbound search` or MCP `search_documentation`. Hybrid search combines BGE and FTS5 with identifier matches. Add `--rerank` to score hybrid candidates with MiniLM. Model-free search uses `--mode bm25`.
 
-[Product site and recorded demo](https://orivstelq.github.io/Refbound/) · [CLI reference](docs/cli.md) · [Release verification](docs/release-verification.md)
+Answer generation and automated evidence judgments remain experimental. The [original scientific policy](docs/release-policy-v2.md) and its [evaluation protocol](docs/evaluation-v1.1.md) remain unchanged. Scientific qualification failed. On the latest frozen evaluation, Refbound returned a correct answer to 22 of 88 answerable questions. See the [qualification results](docs/v1.1-qualification-results.md), [paired Context7 benchmark](docs/v1.1-context7-results.md), [ten-library development study](docs/v1.1-generalization.md) and [claim verification experiments](docs/v1.1-reasoning-development.md).
+
+[Product site](https://orivstelq.github.io/Refbound/) · [Interactive demo](https://orivstelq.github.io/Refbound/demo/) · [CLI reference](docs/cli.md) · [v1.1 quickstart](docs/platform.md)
 
 ## What Refbound solves
 
@@ -15,12 +17,32 @@ When documentation and installed code differ, Refbound resolves each request to 
 
 ## Installation
 
-Use Python 3.12.16 and uv. The release checks target macOS arm64 and Linux x86-64. Use the locked environment for installation and later offline operations.
+Use the wheel and accompanying files from the [engineering release](https://github.com/orivstelq/Refbound/releases/tag/v1.1.0) once published. Until then, [v1.0.0](https://github.com/orivstelq/Refbound/releases/tag/v1.0.0) remains an experimental prerelease without the new search command. On macOS arm64 or Linux x86-64, download all listed assets to one directory and run with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+```sh
+shasum -a 256 -c SHA256SUMS
+uv venv --python 3.12.16 .refbound-env
+uv pip sync --python .refbound-env/bin/python --require-hashes requirements.txt
+uv pip install --no-deps --python .refbound-env/bin/python refbound-1.1.0-py3-none-any.whl
+export PATH="$PWD/.refbound-env/bin:$PATH"
+refbound --version
+refbound demo
+refbound init
+refbound doctor
+```
+
+`init` creates `refbound.sqlite3` in the current directory. To keep your index elsewhere, specify `--db /path/to/index.sqlite3` before each command, or use `--config` with the [example TOML](docs/refbound.example.toml). If the shell cannot find the installed command, run `uv tool update-shell` and start a new shell.
+
+The v1.1 CLI adds `refbound demo`, a first query over original sample documentation, and `refbound provision-model generator --plan`, which previews size and hardware guidance without downloading. The demo needs neither models nor an API key. See the [v1.1 quickstart and repository audit](docs/platform.md).
+
+### Source checkout
+
+For the checkout-only v1.1.0 probes below, use the matching revision and its locked development environment.
 
 ```sh
 git clone https://github.com/orivstelq/Refbound.git
 cd Refbound
-git checkout v1.0.0
+git checkout v1.1.0
 uv sync --locked --python 3.12.16
 uv run --locked --offline refbound --version
 ```
@@ -63,10 +85,10 @@ work=$(mktemp -d)
 uv run --locked --offline python probes/m5_mcp.py "$work" --rounds 1
 uv run --locked --offline refbound --db "$work/example.sqlite" doctor
 uv run --locked --offline refbound --db "$work/example.sqlite" \
-  query prism 'prism lamp glow' --version 2 --mode bm25
+  search prism 'prism lamp glow' --version 2 --mode bm25
 ```
 
-## Ask a question and replay a citation
+## Experimental answers and citation replay
 
 After installation, run these commands from the checkout. Provisioning downloads about 1.57 GB of [pinned artifacts](THIRD_PARTY_NOTICES.md#models-and-tokenizer-artifacts) to the ignored `.refbound-models/` directory. Inference runs locally on CPU.
 
@@ -95,7 +117,7 @@ uv run --locked --offline python -c \
 
 Replay checks the version and original quote. Read the passage to judge whether it supports the generated claim. [Index your own snapshot, configure limits and interpret JSON](docs/ask.md)
 
-For questions about deprecated or removed options, [enable the experimental MiniLM v3 policy](docs/ask.md#use-your-own-snapshot). It checks release order before selecting a notice. Earlier policies can return a stale deprecation entry from the same snapshot.
+For questions about deprecated or removed options, quote the exact identifier in backticks. The [MiniLM answer policy](docs/ask.md#use-your-own-snapshot) checks release order before selecting a notice.
 
 ## Exact-version evidence query
 
@@ -103,15 +125,17 @@ Once the HTTPX index and pinned model files are prepared, run a hybrid query aga
 
 ```sh
 uv run --locked --offline refbound --db "$httpx_index" --model-root "$model_root" \
-  query httpx 'How can I disable a timeout for one request?' --version 0.28.1
+  search httpx 'How can I disable a timeout for one request?' --version 0.28.1
 ```
 
-The development policy can abstain. A missing version returns no evidence. BM25-only and other retrieval-only outputs are ranked candidates with sufficiency unassessed. To check a quote, save a citation object from `evidence[].occurrences[]` or an API endpoint's `evidence` and run the read-only verifier with the original version.
+Search returns ranked sources without any judgment of semantic support. Optional reranking is slower and requires the minilm-v1 profile. A missing version returns no evidence. BM25-only and other retrieval-only outputs are ranked candidates with sufficiency unassessed. To check a quote, save a citation object from `evidence[].occurrences[]` or an API endpoint's `evidence` and run the read-only verifier with the original version.
 
 ```sh
 uv run --locked --offline refbound --db "$httpx_index" \
   verify-citation httpx --version 0.28.1 citation.json
 ```
+
+The checkout also offers [experimental focused ranking](docs/cli.md#focused-ranking). It uses the existing embedding and MiniLM models and returns full verified passages with sufficiency unassessed.
 
 ## Check your call sites
 
@@ -136,7 +160,7 @@ uv run --locked --offline refbound --db "$httpx_index" \
 
 ## MCP integration
 
-The local server exposes `list_versions`, `query_evidence`, `compare_api`, `check_calls`, and `verify_citation` over stdio. Its client cannot change the configured index or model paths. Copy the [example configuration](docs/refbound.example.toml) to an operator-managed location. Relative paths resolve from that file. See the [tool guide](docs/mcp.md).
+Prefer `search_documentation` for ranked passages. The old `query_evidence` tool retains experimental hybrid sufficiency judgments. The local read-only server exposes version inventory, documentation retrieval, citation replay, API comparison and direct call-site checks over stdio. v1.1 adds curated library discovery and inline dependency declarations. Clients cannot change the configured index or model paths. Copy the [example configuration](docs/refbound.example.toml) to an operator-managed location. Relative paths resolve from that file. See the [tool guide](docs/mcp.md).
 
 ```sh
 /absolute/path/to/refbound/.venv/bin/refbound --config /absolute/path/to/refbound.toml mcp
@@ -172,15 +196,15 @@ For Cursor, use the project's `.cursor/mcp.json`. [Cursor MCP configuration](htt
 
 ## Architecture
 
-Immutable Git source enters one SQLite store. FTS5, sqlite-vec and exact symbols rank only within the resolved snapshot. Local ONNX inference reranks the resulting evidence candidates. Griffe builds a separate static Python API inventory. Markdown and API references use typed citation formats that preserve original bytes. [Architecture](docs/architecture.md), [Detailed contracts](SPEC.md)
+Immutable Git source enters one SQLite store. FTS5, sqlite-vec and exact symbols rank only within the resolved snapshot. Optional local ONNX inference reranks the resulting evidence candidates. Griffe builds a separate static Python API inventory. Markdown and API references use typed citation formats that preserve original bytes. [Architecture](docs/architecture.md), [Detailed contracts](SPEC.md)
 
 ## Reproducible results
 
-The verification corpus is HTTPX 0.27.2 and 0.28.1 plus original synthetic cases. In the M6 checks, 42 structural comparisons matched the assistant-authored expectations, and all 101 returned API citations verified. The 86 calibration cases and 43 unevaluated, frozen held-out cases are documented in the [evaluation protocol](docs/evaluation.md). [Measurements and reproduction commands](docs/m6-verification.md)
+The original M6 checks used HTTPX 0.27.2 and 0.28.1 plus synthetic cases. The 42 structural comparisons matched their assistant-authored expectations, and all 101 returned API citations verified. See [M6 measurements](docs/m6-verification.md) and the [v1.1 evaluation results](docs/evaluation-v1.1-results.md), including the gates that blocked stable publication.
 
 ## Security and limitations
 
-MCP reads the configured database in read-only mode. A connected coding agent can retrieve indexed content and forward it under its own settings. Source text is untrusted even when its bytes verify. Static inventories can be incomplete. Signature checks establish facts about declarations and accepted call forms. They do not establish behavior, type compatibility, or general semantic entailment. [Security requirements](SECURITY.md), [Public-release readiness](docs/release-readiness.md)
+MCP reads the configured database in read-only mode. A connected coding agent can retrieve indexed content and forward it under its own settings. Source text is untrusted even when its bytes verify. Static inventories can be incomplete. Signature checks establish facts about declarations and accepted call forms. They do not establish behavior, type compatibility, or general semantic entailment. [Security requirements](SECURITY.md), [Engineering policy](docs/engineering-publication.md)
 
 ## License
 

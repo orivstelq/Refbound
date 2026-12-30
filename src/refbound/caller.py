@@ -24,6 +24,16 @@ class CallSite:
     positional: int
     keywords: tuple[str, ...]
     uncertainty: str | None
+    receiver: str | None = None  # Inline construction only, e.g. Client().send()
+
+
+@dataclass(frozen=True, order=True)
+class PackageImport:
+    line: int
+    column: int
+    alias: str
+    target: str
+    module_level: bool
 
 
 @dataclass(eq=False)
@@ -79,19 +89,27 @@ def _parse(source: bytes) -> tuple[ast.Module, int]:
 
 
 def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
+    return scan_source(source, import_package)[0]
+
+
+def scan_source(
+    source: bytes, import_package: str
+) -> tuple[tuple[CallSite, ...], tuple[PackageImport, ...]]:
     """Find direct calls rooted in explicit absolute imports of the requested package.
 
     Candidate imports outside the module's unconditional statement list can identify
-    a possible symbol but cannot prove a binding. Instance calls and computed targets
-    are outside the scan. Argument expressions are never evaluated or retained.
+    a possible symbol but cannot prove a binding. For immediate instance access,
+    record the factory's import path for independent static verification.
+    Argument expressions are never evaluated or retained.
     """
     package = import_name(import_package)
     tree, bom = _parse(source)
     direct = set(tree.body)
     module = _Scope(None)
     candidates: dict[str, set[str]] = {}
+    package_imports: list[PackageImport] = []
     imports: dict[str, list[tuple[str, int, int]]] = {}
-    calls: list[tuple[ast.Call, tuple[str, ...], _Scope]] = []
+    calls: list[tuple[ast.Call, tuple[str, ...], _Scope, str | None]] = []
     mutations: set[str] = set()
     alias_edges: dict[str, set[str]] = {}
     dynamic_namespace = False
@@ -109,6 +127,21 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
             for item in node.names:
                 if item.name == "*":
                     dynamic_namespace = True
+                    if (
+                        isinstance(node, ast.ImportFrom)
+                        and not node.level
+                        and node.module
+                        and (node.module == package or node.module.startswith(package + "."))
+                    ):
+                        package_imports.append(
+                            PackageImport(
+                                node.lineno,
+                                node.col_offset + 1 + (bom if node.lineno == 1 else 0),
+                                "*",
+                                f"{node.module}.*",
+                                node in direct,
+                            )
+                        )
                     continue
                 alias = item.asname or item.name.split(".")[0]
                 if isinstance(node, ast.Import):
@@ -132,6 +165,16 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
                         record_import(alias, target, node)
                 if not absolute or node not in direct:
                     scope.bound.add(alias)
+                if absolute:
+                    package_imports.append(
+                        PackageImport(
+                            node.lineno,
+                            node.col_offset + 1 + (bom if node.lineno == 1 else 0),
+                            alias,
+                            item.name if isinstance(node, ast.Import) else target,
+                            node in direct,
+                        )
+                    )
         elif isinstance(node, ast.Global | ast.Nonlocal):
             # A nested writer can alter the binding observed by another scope.
             module.bound.update(node.names)
@@ -162,8 +205,14 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
                 mutations.add(target_path[0])
         elif isinstance(node, ast.Call):
             path = _dotted(node.func)
+            member = None
+            if not path and isinstance(node.func, ast.Attribute | ast.Call):
+                base = node.func.value if isinstance(node.func, ast.Attribute) else node.func
+                if isinstance(base, ast.Call):
+                    path = _dotted(base.func)
+                    member = node.func.attr if isinstance(node.func, ast.Attribute) else "__call__"
             if path:
-                calls.append((node, path, scope))
+                calls.append((node, path, scope, member))
                 if "__dict__" in path and path[-1] in {
                     "update",
                     "clear",
@@ -209,7 +258,7 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
             related.add(name)
             pending.append(name)
     dynamic_namespace = dynamic_namespace or bool(related & mutations)
-    for node, path, scope in calls:
+    for node, path, scope, member in calls:
         root = path[0]
         if root not in candidates:
             continue
@@ -218,6 +267,9 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
         reason: str | None = None
         if len(possibilities) > 1:
             symbol, reason = package, "ambiguous-import"
+        receiver = symbol if member is not None else None
+        if member is not None and reason is None:
+            symbol = f"{symbol}.{member}"
         if symbol != package and not symbol.startswith(package + "."):
             continue
         try:
@@ -227,7 +279,9 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
         bindings = imports.get(root, [])
         if len(bindings) != 1 or (node.lineno, node.col_offset) <= bindings[0][1:]:
             reason = reason or "unconfirmed-import"
-        private_name = any(part.startswith("__") and not part.endswith("__") for part in path)
+        private_name = any(
+            part.startswith("__") and not part.endswith("__") for part in (*path, member or "")
+        )
         cursor: _Scope | None = scope
         while cursor is not None:
             if cursor.class_scope and private_name:
@@ -252,8 +306,11 @@ def scan_calls(source: bytes, import_package: str) -> tuple[CallSite, ...]:
                 len(node.args),
                 named,
                 reason,
+                receiver,
             )
         )
         if len(result) > MAX_CALLS:
             raise InputError("caller has too many candidate calls")
-    return tuple(sorted(result, key=lambda c: (c.line, c.column, c.symbol)))
+    return tuple(sorted(result, key=lambda c: (c.line, c.column, c.symbol))), tuple(
+        sorted(package_imports)
+    )

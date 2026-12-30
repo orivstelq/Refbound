@@ -21,14 +21,18 @@ _REQUIRED = {
     "refbound/generator.py",
     "refbound/audit.py",
     "refbound/policies/minilm-v1.json",
+    "refbound/policies/minilm-v1-answers.json",
     "refbound/mcp_server.py",
     "refbound/call_gate.py",
     "refbound/caller.py",
+    "refbound/demo.py",
+    "refbound/registry.py",
+    "refbound/repository.py",
     "refbound/migrations/001.sql",
     "refbound/migrations/002.sql",
     "refbound/policies/m3-v1.json",
 }
-_VERSION = "1.0.0"
+_VERSION = "1.1.0"
 _FORBIDDEN = {
     ".cache",
     ".git",
@@ -84,6 +88,8 @@ def _git(path: Path, *args: str) -> str:
             "user.name=Fixture",
             "-c",
             "user.email=fixture@example.invalid",
+            "-c",
+            "maintenance.auto=false",
             *args,
         ],
         capture_output=True,
@@ -119,12 +125,29 @@ async def _mcp(index: Path, citation: dict[str, Any], commit: str) -> None:
     async with Client(options, read_timeout_seconds=10) as client:
         tools = (await client.list_tools()).tools
         assert {tool.name for tool in tools} == {
+            "inspect_dependencies",
+            "list_libraries",
             "list_versions",
+            "search_documentation",
             "query_evidence",
             "compare_api",
             "check_calls",
             "verify_citation",
         }
+        ranked = await client.call_tool(
+            "search_documentation",
+            {
+                "package": "release-sample",
+                "version": "1",
+                "query": citation["quote"][:48],
+                "mode": "bm25",
+            },
+        )
+        assert not ranked.is_error and ranked.structured_content["sufficiency"] == "not_assessed"
+        assert (
+            ranked.structured_content["evidence"][0]["occurrences"][0]["reference"]["commit"]
+            == commit
+        )
         rows = await client.call_tool("list_versions", {"package": "release-sample"})
         assert not rows.is_error
         assert rows.structured_content["versions"][0]["commit"] == commit
@@ -171,6 +194,10 @@ def exercise(work: Path, dist: Path | None) -> None:
     index = work / "release.sqlite"
     cfg = ("--db", str(index))
     assert _refbound("--version").strip() == f"refbound {_VERSION}"
+    first = json.loads(_refbound("demo"))
+    assert first["scope"]["version"] == "2.0"
+    assert first["mode"] == "bm25"
+    assert "30 seconds" in first["evidence"][0]["occurrences"][0]["quote"]
     initial = json.loads(_refbound(*cfg, "init"))
     assert initial["schema_version"] == 1
 
