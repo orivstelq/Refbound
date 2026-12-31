@@ -1,6 +1,6 @@
-# Testing the 1.3 development branch
+# Refbound 1.3 migration and engineering checks
 
-The public installation command in the README still installs 1.2.1. For a local trial use a separate Python 3.12 environment and an empty data directory. Review disk capacity before indexing. The reference machine is an 8 GB Apple M2. Keep at least 40 GB free for qualification, prefer more than 45 GB and pause heavy work before 42 GB. Run model benchmarks sequentially.
+Before upgrading, run `refbound doctor --workspace` and back up your data. Test a copy in a separate Python 3.12 environment. This checkout example starts with an empty home.
 
 ~~~sh
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv-trial"
@@ -17,7 +17,7 @@ Use a fresh path for each trial. Adding a snapshot uses the public Git remote. S
 
 ## Choosing retrieval
 
-Use BM25 without model files. Prefer hybrid with verified BGE and a materialized index. MiniLM is optional when early rank matters more than latency. On the exposed ten-library regression set, complete anchors by five were 62/70 for lexical, 62/70 for dense, 68/70 for hybrid and 67/70 with MiniLM. Median query times across all 80 positions were 6, 27, 28 and 2734 ms respectively. Focused scoring retained the original parent passages and reached 69/70 at 3173 ms median. This small development comparison does not establish general superiority. A ranked result may be incomplete even when its source bytes verify.
+Use BM25 without model files. Prefer hybrid with verified BGE and a materialized index. MiniLM is optional when early rank matters more than latency. On the exposed ten-library regression set, complete anchors by five were 62/70 for lexical, 62/70 for dense, 68/70 for hybrid and 67/70 with MiniLM. The 1.3 development wheel on an Apple M2 measured medians of 6.27, 26.16, 28.23 and 2719.42 ms across 80 positions. Focused scoring kept full parent passages and reached 69/70 at 3095.84 ms median. These timings include the first query in a reused process. This small development comparison does not establish general superiority. A ranked result may be incomplete even when its source bytes verify.
 
 For reproduction use the checks in README and an isolated installation. With the existing verified models and frozen pre-migration fixtures, run **python probes/text_equivalence.py MODEL_ROOT FIXTURES_JSON REFERENCE_NPZ**. The regression probe checks query and document bytes, truncation, logits and ordering. Private fixture archives and model files are excluded from distributions. See the Git repository under docs/research for RB-MCP-4 design and admissions. Local rule generation remains experimental. No stand-alone answer accuracy, coding improvement or external comparison claim follows from these checks.
 
@@ -34,4 +34,12 @@ Run these from a disposable copy of a Python project with explicit dependency pi
 
 ## Legacy workspaces
 
-Keep a backup of configuration, database, model manifests and original executable together. Stop writers before copying a database or use SQLite backup. Inspect old TOML files even when no profile appears. Legacy calibrated queries can implicitly select m3-v1. The managed search reranker uses minilm-v1. They have distinct artifacts, fingerprints and calibration. A missing legacy model is a reason to stop that workflow. Never rename files, rewrite identities or reuse calibration. For a separate retrieval task only, select BM25 or use a verified BGE index. Neither reproduces a legacy M3 score. Test upgrades on a copy. Retain the old isolated environment while compatibility remains open.
+Keep a backup of configuration, database, model manifests and original executable together. Stop writers before copying a database or use SQLite backup. Inspect old TOML files even when no profile appears. Legacy calibrated queries can implicitly select m3-v1. The managed search reranker uses minilm-v1. They have distinct artifacts, fingerprints and calibration. A missing legacy model is a reason to stop that workflow. Never rename files, rewrite identities or reuse calibration. For a separate retrieval task only, select BM25 or use a verified BGE index. Neither reproduces a legacy M3 score. Test upgrades on a copy. Retain the old isolated environment until the copy passes your checks.
+
+## Model compatibility
+
+Refbound compared the direct ONNX implementation with the FastEmbed 0.9.1 runtime in 1.2.1. Local checks on macOS arm64 reproduced the BGE vectors for 210 inputs and the active MiniLM scores for 112 pairs. Representation and calibration identities stay unchanged.
+
+For the manually supplied m3-v1 conversion, both implementations used the same verified files and 128 pairs at batch sizes one and four. The maximum observed absolute logit difference was zero. The ID, mask and type tensors, truncation flags and stable orders matched. The calibrated comparison used all 80 exposed development positions. Ordered ranked references, returned evidence and decisions agreed. These checks establish implementation parity on those inputs. They do not measure answer quality. Hosted platform checks do not download or run these model files.
+
+[Artifact identity and permissions](../THIRD_PARTY_NOTICES.md#models-and-tokenizer-artifacts) remain separate for each profile. Keep the original configured root. Restore the verified files or use a separate lexical search if an artifact is unavailable. A clean 1.3 tool installation no longer requires FastEmbed or Pillow. Shared or older environments can still contain both packages.

@@ -41,7 +41,7 @@ retrying only the missing operation. The server does not coalesce requests or
 retry for you. Cancellation removes a waiter. An active native batch retains its
 slot until it returns. These limits and paths are fixed by the server.
 
-## Project-aware search in the 1.3 development branch
+## Project-aware search in 1.3
 
 Run **refbound connect codex --project-root .** in a trusted project to preview the command and optional AGENTS.md text. Inspect the proposed absolute path and confirm that the client should see curated dependency names and pins. The preview writes nothing. To run a server manually, append **--project-root /absolute/project** after **mcp**. Without this option search still requires a version.
 

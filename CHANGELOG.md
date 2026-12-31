@@ -1,11 +1,11 @@
 # Changelog
 
-## 1.3.0.dev1 (unreleased engineering candidate)
+## 1.3.0 (engineering release)
 
 - Inspect pinned API parameters, declaration defaults and verified source locations from the terminal.
 - Resolve project dependencies for read-only MCP searches, preview client configuration and request compact responses.
 - Offer focused MiniLM scoring while preserving complete parent passages. Keep hybrid as the routine neural mode.
-- Test direct ONNX inference without FastEmbed or Pillow. Legacy m3-v1 parity remains a release blocker. See SECURITY.md before testing an upgrade.
+- Use direct ONNX inference without FastEmbed or Pillow. Preserve the legacy m3-v1 scoring contract. Model files remain separate. See [qualification and upgrades](docs/development-1.3.md).
 - Preserve experimental answer status. Neither RB-MCP-4 pilot admitted the primary comparison.
 
 ## 1.1.0 (engineering scope)

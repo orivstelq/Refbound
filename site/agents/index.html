@@ -85,9 +85,6 @@
       </ol>
       <p>Refbound supplies source passages and static checks. The caller interprets them. A correct citation can still omit a condition, and successful argument binding does not guarantee behavior.</p>
       <p>For example, HTTPX 0.28.1 removed <code>proxies</code>. Check the exact version before replacing a routing map with a single proxy. <a href="../tour-90.png">View a recorded terminal audit</a> or <a href="../demo/">try the interactive demo</a>.</p>
-      <h3>When a search misses part of a question</h3>
-      <p>For a pandas merge, check duplicate keys with <code>validate</code>. Search separately for <code>indicator</code> to identify unmatched rows. A first result covering one option can leave the other out.</p>
-      <p><strong>Development preview.</strong> The unreleased branch can read exact pins from an operator-selected project and combine up to two follow-up searches with the original query. With the published version, supply the version explicitly and run separate searches.</p>
     </section>
     <section class="panel" id="protocol">
       <p class="eyebrow">05 &nbsp; / &nbsp; Protocol RB-MCP-1</p>
@@ -100,10 +97,6 @@ refbound connect codex</code></pre>
       <p>The preview uses lexical search by default. For the learned modes, follow <a href="../docs/#ranking">optional model setup</a>, build vectors for each pin and specify <code>hybrid</code> or <code>reranked</code>. Verify the representation fingerprint and look for a reranker fingerprint and scores. Both learned paths report hybrid as their underlying mode.</p>
       <p>Protocol RB-MCP-1 used Codex CLI 0.177.1 with <code>gpt-6.3-astra</code> at low reasoning effort, ChatGPT authentication and fresh local sessions. Use identical starters, fixed versions, visible pytest tests and a separate evaluator suite. Allow only task edits, with no shell network and 180 seconds per session. Balance all six orders twice across 12 tasks, then reverse the order for the repeat. Supply seven read-only tools in the enabled arms, excluding the experimental legacy query. Fix the search mode in the adapter, log actual responses and count all attempts. Python 3.12 ran the projects except Pandas 2.0.3, which used Python 3.9.6 with NumPy 1.26.4. Refbound ran on Python 3.12. Timings include session startup and local testing on an Apple M2. The public description supports a comparable study. Private fixtures, transcripts and evaluator tests are excluded.</p>
       <p>This is an AI-assisted development evaluation. These tasks target familiar documentation topics. They are small, local projects with deterministic tests, not independent human review or a representative sample of production work. Generated answers remain experimental. The earlier <a href="https://github.com/orivstelq/Refbound/blob/main/docs/v1.1-qualification-results.md">scientific gates</a> remain unmet.</p>
-    </section>
-    <section class="panel">
-      <h2>Later development pilots</h2>
-      <p>RB-MCP-4 stopped before intervention. In each of two pilots, the ordinary documentation arm solved eight of eight tasks. Admission required three to five. All 32 control sessions remain recorded. Neither a primary comparison nor evidence of a coding benefit follows from those pilots.</p>
     </section>
   </main>
   <footer class="page footer"><p>Refbound · MCP developer study</p><nav aria-label="Footer"><a href="../docs/#mcp">Connection guide</a><a href="https://github.com/orivstelq/Refbound/releases/tag/v1.2.0">Release</a><a href="../">Home</a></nav></footer>
