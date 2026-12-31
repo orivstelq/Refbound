@@ -15,7 +15,7 @@ from typing import Any
 
 from refbound import display as ui
 from refbound import workspace as ws
-from refbound.discover import details, search
+from refbound.discover import details, inspect_api, search
 from refbound.inputs import InputError, RefboundError
 from refbound.project import audit, baseline, preview, project
 from refbound.registry import CATALOGUE
@@ -30,6 +30,7 @@ COMMANDS = (
     "project",
     "search",
     "source",
+    "api",
     "audit",
     "rebuild",
     "remove",
@@ -48,6 +49,7 @@ HELP = """Type a search or enter a command. Use Tab to complete and ↑ for hist
  /use httpx@0.27.2   Switch the active pin
  /search timeout     Find evidence in the active pin
  /source 1           Replay a quote and view surrounding lines
+ /api httpx.Client   Inspect a declaration, optionally with --parameter timeout
  /audit httpx@0.28.1 Check this project against an indexed target
  /connect codex      Preview read-only MCP setup
  /settings           Storage and optional model commands
@@ -133,6 +135,11 @@ def execute(args: list[str], session: Session, interactive: bool = False) -> int
         parser.add_argument("--workspace", action="store_true")
     if name == "connect":
         parser.add_argument("client", choices=CLIENTS)
+        parser.add_argument("--project-root", type=Path)
+    if name == "api":
+        parser.add_argument("symbol")
+        parser.add_argument("--pin")
+        parser.add_argument("--parameter")
     if name == "search":
         parser.add_argument("query", nargs="+")
         parser.add_argument("--pin")
@@ -140,6 +147,9 @@ def execute(args: list[str], session: Session, interactive: bool = False) -> int
         parser.add_argument("--limit", type=int, default=4)
         parser.add_argument("--open", type=int)
         parser.add_argument("--rerank", action="store_true")
+        parser.add_argument(
+            "--focused", action="store_true", help="experimental MiniLM second pass"
+        )
     if name == "source":
         parser.add_argument("rank", type=int)
     opts = parser.parse_args(tokens)
@@ -159,7 +169,9 @@ def execute(args: list[str], session: Session, interactive: bool = False) -> int
         session.last = None
         start = time.perf_counter()
         progress("Ranking local passages")
-        result = search(" ".join(opts.query), opts.pin, opts.mode, opts.limit, opts.rerank)
+        result = search(
+            " ".join(opts.query), opts.pin, opts.mode, opts.limit, opts.rerank, focused=opts.focused
+        )
         session.last = result
         elapsed = (time.perf_counter() - start) * 1000
         if opts.open is not None:
@@ -176,6 +188,11 @@ def execute(args: list[str], session: Session, interactive: bool = False) -> int
                 )
         else:
             data = asdict(result)
+    elif name == "api":
+        data = inspect_api(opts.symbol, opts.pin, opts.parameter)
+        if human:
+            ui.declaration(data)
+        status = 0 if data["status"] in {"PRESENT", "DECLARED"} else 4
     elif name == "source":
         if session.last is None:
             raise InputError("search in this session first or use search 'terms' --open 1")
@@ -254,7 +271,7 @@ def execute(args: list[str], session: Session, interactive: bool = False) -> int
                     + (rel.smoke_query if interactive else f'refbound search "{rel.smoke_query}"')
                 )
     elif name == "connect":
-        data = preview(opts.client)
+        data = preview(opts.client, opts.project_root)
         if human:
             ui.title(
                 "Connection preview",
@@ -265,6 +282,11 @@ def execute(args: list[str], session: Session, interactive: bool = False) -> int
             cfg = data["preview"]
             print(ui.clean(cfg if isinstance(cfg, str) else json.dumps(cfg, indent=2)))
             ui.line("Search defaults to bm25. Your client may forward retrieved text.")
+            if opts.client == "codex":
+                if not opts.project_root:
+                    ui.line("To enable exact project pins, preview again with --project-root .")
+                ui.line("Optional AGENTS.md guidance")
+                ui.line(data["guidance"])
     elif name in ("setup", "settings", "doctor"):
         from refbound.model_artifacts import model_plan
 

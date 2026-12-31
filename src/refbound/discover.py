@@ -5,6 +5,7 @@ from dataclasses import asdict
 from hashlib import sha256
 from typing import Any
 
+from refbound.api_compare import declaration
 from refbound.database import connection
 from refbound.embeddings import Embedded, ModelSettings, embedding_runtime
 from refbound.inputs import InputError, RefboundError
@@ -14,14 +15,48 @@ from refbound.store import Citation, verify_citation
 from refbound.workspace import database, home, require, selected
 
 
+def inspect_api(symbol: str, pin: str | None, parameter: str | None) -> dict[str, Any]:
+    """Report only declared facts, keeping missing names distinct from rejected calls."""
+    if parameter is not None and (len(parameter) > 512 or not parameter.isidentifier()):
+        raise InputError("use a single Python parameter name")
+    binding = require(selected() if pin is None else pin)
+    side = declaration(database(), binding, symbol)
+    status = side.status
+    found = None
+    if status == "PRESENT":
+        if not side.evidence or side.symbol is None:
+            raise RefboundError("missing declaration evidence. Check refbound doctor --workspace")
+        if parameter is not None:
+            params = side.symbol.parameters
+            if params is None:
+                status = "SIGNATURE_UNKNOWN"
+            else:
+                found = next((p for p in params if p.name == parameter), None)
+                status = "DECLARED" if found else "NOT_DECLARED"
+    return {
+        "status": status,
+        "symbol": symbol,
+        "parameter": parameter,
+        "declaration": asdict(found) if found else None,
+        "endpoint": asdict(side),
+        "basis": "static inventory only",
+    }
+
+
 def search(
     question: str,
     pin: str | None = None,
     mode: Mode | None = None,
     limit: int = 4,
     rerank: bool = False,
+    *,
+    focused: bool = False,
 ) -> QueryResult:
-    binding = require(pin or selected())
+    binding = require(selected() if pin is None else pin)
+    if focused:
+        if rerank or mode not in (None, "hybrid") or limit > 10:
+            raise InputError("use --focused alone with hybrid and a limit of at most 10")
+        rerank = True
     if rerank and mode not in (None, "hybrid"):
         raise InputError("use --rerank with hybrid")
     if mode is None:
@@ -36,7 +71,7 @@ def search(
         if rerank:
             settings = RerankSettings(profile="minilm-v1")
             ranker = stack.enter_context(reranking_runtime(model.root, settings))
-            trust = TrustRun(ranker.score, settings)
+            trust = TrustRun(ranker.score, settings, focused=focused)
         embed = None
         if mode in ("hybrid", "dense"):
             runtime = stack.enter_context(embedding_runtime(model))

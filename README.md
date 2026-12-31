@@ -17,10 +17,12 @@ When documentation and installed code differ, Refbound resolves each request to 
 
 ## Installation
 
-On macOS arm64 or Linux x86-64, install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Install the [GitHub release](https://github.com/orivstelq/Refbound/releases/tag/v1.2.1) in one command.
+Upgrading from 1.2.1? See the [migration guide](docs/development-1.3.md) for direct ONNX inference, legacy model compatibility and project-aware MCP setup.
+
+On macOS arm64 or Linux x86-64, install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Install the [GitHub release](https://github.com/orivstelq/Refbound/releases/tag/v1.3.0) in one command.
 
 ```sh
-uv tool install --python 3.12 https://github.com/orivstelq/Refbound/releases/download/v1.2.1/refbound-1.2.1-py3-none-any.whl
+uv tool install --python 3.12 https://github.com/orivstelq/Refbound/releases/download/v1.3.0/refbound-1.3.0-py3-none-any.whl
 refbound
 ```
 
@@ -33,6 +35,8 @@ refbound project
 refbound connect codex
 ```
 
+Try `refbound api httpx.Client --pin httpx@0.28.1 --parameter timeout` to see the default expression and its source. Refbound never evaluates the expression.
+
 For a migration, add both pins and run `refbound audit httpx@0.28.1` from the project directory. The [workspace guide](docs/workspace.md) covers exact pins, model options, MCP setup, diagnostics, upgrade, recovery and uninstall. The explicit --db and --config examples below use separate legacy indexes.
 
 ### Source checkout
@@ -42,7 +46,7 @@ For the checkout-only probes below, use the matching revision and its locked dev
 ```sh
 git clone https://github.com/orivstelq/Refbound.git
 cd Refbound
-git checkout v1.2.1
+git checkout v1.3.0
 uv sync --locked --python 3.12.16
 uv run --locked --offline refbound --version
 ```

@@ -32,29 +32,12 @@ Repository audits scan a local operator-selected root with bounded non-symlink f
 
 ## Pillow dependency advisory
 
-FastEmbed 0.9.1 requires Pillow. The 2026-12-25 `uv audit --locked` checks on macOS arm64 and Linux x86-64 both reported [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) against Pillow 13.0.0, with no other findings or adverse project statuses. GitHub lists no fixed version and PyPI's latest release was 13.0.0. Refbound invokes FastEmbed's text embedding and text cross-encoder APIs and has no image-processing entry point. No supported CLI or MCP path calls the affected image-math operations. Removing Pillow while retaining FastEmbed would violate its dependency requirements. The advisory remains applicable to other Python code using the affected Pillow operations in the same environment; this finding is not ignored in the lock audit.
+The 1.2.1 dependency chain includes FastEmbed and Pillow 13.0.0. [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) remains open in that release. The affected ImageMath operations are outside the supported text interface. Isolate existing installations from image-processing code.
 
-## Engineering distribution dependency review
+The 1.3.0 runtime uses verified ONNX graphs directly. Its lock excludes both packages. Check the installed environment as well as the lock. An in-place upgrade can leave unrelated packages present. Use a new isolated environment and check the dependency inventory before retiring the old one. Do not reuse legacy artifacts across profiles.
 
-The locked FastEmbed 0.9.1 package requires Pillow 13.0.0 even for text
-embeddings. [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
-covers ImageMath integer division and modulo. No patched release was listed
-at review. The supported Refbound path passes text to the encoder and
-reranker. It does not decode images or evaluate Pillow pixel arithmetic.
-This is a scoped reachability assessment, not a fix. Keep the environment
-isolated from image-processing applications. Recheck the advisory before
-dependency updates and before adding any image input. Retest both platforms
-and rebuild the lock, SBOM and distributions after a compatible fix.
+The [1.2.1 all-profile compatibility condition](https://github.com/orivstelq/Refbound/blob/v1.2.1/SECURITY.md) remains in force. [Local numerical and retrieval checks](docs/development-1.3.md#model-compatibility) covered the pinned BGE, active MiniLM and legacy m3-v1 profiles. Repeat these comparisons for any change to model bytes, tokenization or scoring. The legacy profile still requires its own entitled files. No release distributes weights or automatically substitutes profiles.
 
 ## Managed network and local data boundary
 
 The 1.2 add and rebuild actions fetch only catalogued GitHub HTTPS repositories at full commits. A temporary bare repository has no checkout, credential helper, redirects, interactive authentication, recursive submodule fetch or system/global Git configuration. Git receives a restricted environment. The fetch monitor checks a 120-second process deadline, 256 MiB of staging files and 4,096 entries. Polling permits transient overshoot. Extraction enforces separate tree and source limits. Keep sufficient disk available. Do not run as administrator. Use a private application directory, trusted executable PATH and a maintained system Git. A terminal interruption may leave an already committed add, so inspect pins before retrying. Repeated additions are idempotent. Reports and recordings can contain private paths and excerpts. Share only reviewed examples. Client connection previews make no writes or trust decisions.
-
-### Cycle I follow-up
-
-The 2026-12-31 lock audit still reports GHSA-rr9w-vmjp-9cg9. The only path
-to Pillow in the universal lock is through FastEmbed. No patched version was
-listed. The experimental direct ONNX comparison excluded the unavailable
-legacy Xenova weights. Keep FastEmbed and the existing representation
-identities until every supported profile passes equivalence checks. No
-dependency was removed or advisory suppressed.

@@ -385,3 +385,48 @@ def test_cli_build_compare_citation_migration_docs_and_fresh_api_database(
     reference.write_text(json.dumps(asdict(citation)))
     assert main([*args, "verify-citation", _DIST, "--version", "1", str(reference)]) == 0
     assert json.loads(capsys.readouterr().out)["citation_status"] == "verified"
+
+
+def test_single_declaration_from_managed_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from refbound import registry, workspace
+    from refbound.api_compare import declaration
+    from refbound.api_store import ApiReference
+
+    repo, module, _ = _repo(tmp_path, b"def send(name, *, timeout=3, **extra): pass\n")
+    monkeypatch.setenv("REFBOUND_HOME", str(tmp_path))
+    path = workspace.database()
+    initialize(path)
+    releases = []
+    for pin in ("1", "2"):
+        if pin == "2":
+            (module / "__init__.py").write_text("def send(name, *, timeout=10, **extra): pass\n")
+        rev = commit(repo, pin)
+        _bind(path, repo, rev, pin)
+        _build(path, repo, pin)
+        releases.append(registry.Release(pin, pin, rev, ("README.md",), "LICENSE", "send"))
+    library = registry.Library(_DIST, "fixture/api", "fixture", tuple(releases), "", "demo")
+    monkeypatch.setattr(registry, "CATALOGUE", (library,))
+    workspace.select(_DIST + "@1")
+    args = ["api", "demo.send", "--parameter", "timeout"]
+    assert main(args + ["--json"]) == 0
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["status"] == "DECLARED" and answer["declaration"]["default"] == "3"
+    for item in answer["endpoint"]["evidence"]:
+        ref = ApiReference(**item["reference"])
+        assert ref.commit == releases[0].commit
+        verify_api_citation(path, _DIST, "1", ref, item["quote"])
+    assert answer["endpoint"]["evidence"]
+    assert main([*args, "--pin", _DIST + "@2"]) == 0
+    assert "default expression = 10" in capsys.readouterr().out
+    assert main(["api", "demo.send", "--parameter", "other", "--json"]) == 4
+    assert json.loads(capsys.readouterr().out)["status"] == "NOT_DECLARED"
+    assert main(["api", "demo.send", "--parameter", "name"]) == 0
+    assert "required" in capsys.readouterr().out
+    assert main(["api", "external.send", "--json"]) == 4
+    assert json.loads(capsys.readouterr().out)["status"] == "UNKNOWN"
+    assert main([*args, "--pin", ""]) == 2
+    binding = workspace.require(_DIST + "@1")
+    with pytest.raises(RefboundError, match="snapshot changed"):
+        declaration(path, replace(binding, commit=releases[1].commit), "demo.send")

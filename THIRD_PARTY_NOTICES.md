@@ -6,7 +6,8 @@ Refbound's original code, synthetic fixtures and SVG artwork are distributed und
 
 | Dependency | Locked version | Declared license or included notices |
 | --- | --- | --- |
-| FastEmbed | 0.9.1 | Apache-2.0 with LICENSE and NOTICE |
+| NumPy | 2.5.5 | BSD-3-Clause and bundled notices |
+| Hugging Face Tokenizers | 0.23.3 | Apache-2.0 |
 | Griffe | 2.4.1 | ISC |
 | markdown-it-py | 4.3.0 | MIT, including a separate markdown-it notice |
 | Python MCP SDK | 2.3.0 | MIT, as is the separately installed MCP Types 2.3.0 |
@@ -14,7 +15,7 @@ Refbound's original code, synthetic fixtures and SVG artwork are distributed und
 | packaging | 26.4 | Apache-2.0 OR BSD-2-Clause |
 | sqlite-vec | 0.1.9 | Wheel metadata lists MIT and Apache-2.0. Preserve upstream terms and notices for the separately installed native extension. |
 
-Relevant separately installed transitive components include Hugging Face Tokenizers 0.23.3 (Apache-2.0), Loguru 0.7.3 (MIT), NumPy 2.5.5 (BSD-3-Clause and additional bundled notices), and AnyIO 4.16.0, jsonschema 4.26.0, and Pydantic 2.14.4 (MIT). The locked Tokenizers and Loguru wheels declare their licenses through PyPI metadata classifiers. Use the component's distribution and upstream notices for any proposed vendoring. [Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE), [Loguru](https://github.com/Delgan/loguru/blob/0.7.3/LICENSE), [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt), [sqlite-vec](https://github.com/asg017/sqlite-vec)
+Transitive dependencies include AnyIO, jsonschema and Pydantic (MIT). Consult the locked wheels for complete bundled notices. Models and native dependencies are installed separately. See [Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE), [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt) and [sqlite-vec](https://github.com/asg017/sqlite-vec).
 
 ## Models and tokenizer artifacts
 
@@ -32,7 +33,9 @@ DeBERTa classifier. No model, tokenizer or server binary is bundled.
 - The opt-in `minilm-v1` profile provisions `onnx/model.onnx`, tokenizer and configuration files directly from the [cross-encoder/ms-marco-MiniLM-L6-v2 repository](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a/onnx) at `233902d25c440f23af6f7d6e94d2946bac0bee0a`. The repository declares Apache-2.0.
 - The `generator` download uses `onnx/model_q4.onnx` and `tokenizer.json` from [HuggingFaceTB/SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct/tree/31b70e2e869a7173562077fd711b654946d38674/onnx) at `31b70e2e869a7173562077fd711b654946d38674`. The [model card](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) declares Apache-2.0.
 - The cross-encoder model card upstream identifies Apache-2.0. The pinned Xenova ONNX conversion at `a09144355adeed5f58c8ed011d209bf8ee5a1fec` points upstream. Its separate license and redistribution notices for the exact converted weights and tokenizer assets remain unresolved. [Upstream model card](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2), [Pinned conversion](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/tree/a09144355adeed5f58c8ed011d209bf8ee5a1fec)
-- `refbound provision-model embedding` explicitly downloads the pinned MIT-declared embedding artifacts from their hosting location. The experimental release disables `refbound provision-model reranker` before it makes a network request. Refbound distributes no model weights, tokenizer files, or model configuration files. The upstream Apache-2.0 declaration for MiniLM remains documented. It does not confirm the terms for each converted Xenova artifact.
+- `refbound provision-model embedding` explicitly downloads the pinned MIT-declared embedding artifacts from their hosting location. Refbound disables `refbound provision-model reranker` before it makes a network request. Refbound distributes no model weights, tokenizer files, or model configuration files. The upstream Apache-2.0 declaration for MiniLM remains documented. It does not confirm the terms for each converted Xenova artifact.
+
+For the 1.3 compatibility comparison, the [conversion card](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/blob/a09144355adeed5f58c8ed011d209bf8ee5a1fec/README.md), upstream license and [Hub terms](https://huggingface.co/terms-of-service) supported private local testing through the public Hub. No independent license for repackaging the conversion was assumed.
 
 If you are entitled to use the exact pinned Xenova artifacts, place them under the configured model root. For example, with `--model-root /path/to/models`, use these relative paths.
 

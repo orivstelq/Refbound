@@ -213,6 +213,9 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("doctor", help="report offline index, model, policy and MCP readiness")
     mcp = commands.add_parser("mcp", help="serve read-only evidence and API tools over stdio")
     mcp.add_argument(
+        "--project-root", type=Path, help="inspect pins only in this trusted local directory"
+    )
+    mcp.add_argument(
         "--lexical-default",
         action="store_true",
         help="use BM25 for search_documentation when no mode is requested",
@@ -425,6 +428,7 @@ def main(argv: list[str] | None = None) -> int:
                         settings.retrieval,
                         settings.reranker,
                         lexical_default=args.lexical_default,
+                        project_root=args.project_root,
                     )
                 )
             except asyncio.CancelledError:

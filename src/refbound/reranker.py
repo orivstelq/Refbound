@@ -10,26 +10,25 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from itertools import islice
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import TYPE_CHECKING
 
 from refbound.embeddings import configure_offline_runtime
 from refbound.inputs import InputError, RefboundError
-from refbound.model_artifacts import MINILM, RERANKER, Model, verify_model
+from refbound.model_artifacts import MINILM, RERANKER, Model
 
 if TYPE_CHECKING:
-    from fastembed.rerank.cross_encoder import TextCrossEncoder
     from tokenizers import Tokenizer
+
+    from refbound.onnx_text import TextGraph
 
 MAX_RERANK = 20
 MAX_QUESTION_BYTES = 4096
 MAX_PASSAGE_BYTES = 65536 + 6 * (128 * 4 + 1) + 32
 _CONTEXT = 512
-_PROVIDER = "CPUExecutionProvider"
 
 
-# Include scoring input format, tokenization, runtime versions and exact artifact bytes.
+# Historical scoring contract. Changing this digest would invalidate policy bindings.
 def reranker_fingerprint(model: Model) -> str:
     return sha256(
         json.dumps(
@@ -93,58 +92,29 @@ class Reranker:
     def __init__(self, root: Path, settings: RerankSettings) -> None:
         self.directory = root.resolve() / settings.directory
         self.settings = settings
-        self._model: TextCrossEncoder | None = None
+        self._model: TextGraph | None = None
         self._tokenizer: Tokenizer | None = None
-        self._cache: TemporaryDirectory[str] | None = None
 
     def close(self) -> None:
         self._model = None
         self._tokenizer = None
-        if self._cache is not None:
-            self._cache.cleanup()
-            self._cache = None
 
-    def _load(self) -> tuple[TextCrossEncoder, Tokenizer]:
-        manifest = self.settings.manifest
-        verify_model(manifest, self.directory)
+    def _load(self) -> tuple[TextGraph, Tokenizer]:
         configure_offline_runtime()
+        from refbound.onnx_text import TextGraph
 
-        import onnxruntime
-        from fastembed.common.model_description import ModelSource
-        from fastembed.common.preprocessor_utils import load_tokenizer
-        from fastembed.rerank.cross_encoder import TextCrossEncoder
-
-        if _PROVIDER not in onnxruntime.get_available_providers():
-            raise RefboundError(f"ONNX Runtime provider unavailable: {_PROVIDER}")
-        self._cache = TemporaryDirectory(prefix="refbound-reranker-")
         try:
-            tokenizer, _ = load_tokenizer(self.directory)
-            limits = tokenizer.truncation or {}
-            if (limits.get("max_length"), limits.get("direction"), limits.get("strategy")) != (
-                _CONTEXT,
-                "right",
-                "longest_first",
-            ):
-                raise RefboundError("reranker tokenizer has an incompatible pair truncation policy")
-            tokenizer.no_padding()
-            if manifest == MINILM and not any(
-                item["model"] == manifest.name for item in TextCrossEncoder.list_supported_models()
-            ):
-                TextCrossEncoder.add_custom_model(
-                    manifest.name, ModelSource(hf=manifest.repository), license="apache-2.0"
-                )
-            model = TextCrossEncoder(
-                manifest.name,
-                cache_dir=self._cache.name,
-                threads=self.settings.threads,
-                providers=[_PROVIDER],
-                specific_model_path=str(self.directory),
-                local_files_only=True,
-            )
+            graph = TextGraph(self.directory, self.settings.manifest, self.settings.threads)
         except Exception as error:
-            self.close()
-            raise RefboundError(f"could not load the pinned reranker: {error}") from error
-        return model, tokenizer
+            hint = (
+                " m3-v1 needs the exact entitled Xenova export. For new installations "
+                "configure reranker.profile = 'minilm-v1' and its matching policy."
+                if self.settings.profile == "m3-v1"
+                else ""
+            )
+            raise RefboundError(f"could not load the pinned reranker: {error}.{hint}") from error
+        # Pair sequence IDs must reflect truncation, unlike standalone counts.
+        return graph, graph.raw
 
     def score(
         self,

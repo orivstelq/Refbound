@@ -44,3 +44,11 @@ Use `final_rank` for the combined order. The `FOCUSED_RANKING` diagnostic
 identifies this mode. `RANKED_CANDIDATES` with `not_assessed` means
 you must check whether the passages answer the question. Neither `ask`
 nor MCP uses this option. See the [development comparison](v1.1-reasoning-development.md#retrieval).
+
+## Static lookup in the managed workspace
+
+After indexing a release, use `refbound api httpx.Client --pin httpx@0.28.1 --parameter timeout` or select that release with `/use httpx@0.28.1` and enter `/api httpx.Client --parameter timeout`. Omit the parameter for the symbol. Add `--json` for the endpoint, static declaration, provenance and diagnostics. The checked endpoint belongs to one exact index binding. These commands require no neural model.
+
+A positive lookup returns PRESENT or DECLARED (exit 0). With a valid request, other lookup outcomes exit 4. ABSENT refers to static export coverage. NOT_DECLARED means no explicit parameter with that name. A variadic keyword argument may still accept it. UNKNOWN, UNAVAILABLE and SIGNATURE_UNKNOWN indicate incomplete information. Invalid input or a missing local pin may instead fail before lookup. A default is a source expression. Refbound never evaluates it. Follow the returned source location and check the surrounding implementation for runtime semantics.
+
+To try focused scoring in a prepared workspace, run `refbound search 'connection pooling' --pin httpx@0.28.1 --focused --limit 5`. It requires the hybrid index and MiniLM. Choose either this option or `--rerank`. The focused limit is ten. Use `--open 1` to inspect the source context. Keep routine searches on hybrid when available.
