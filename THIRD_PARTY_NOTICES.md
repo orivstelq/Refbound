@@ -57,3 +57,7 @@ The SVG logo uses original geometry. The wordmark requests Inter from the displa
 ## Browser corpus
 
 The interactive corpus carries selected unmodified source spans from the curated HTTPX and Flask releases. HTTPX excerpts retain the [Encode BSD-3-Clause notice](docs/licenses/httpx-BSD-3-Clause.txt). Flask excerpts retain the [Pallets BSD-3-Clause notice](docs/licenses/flask-BSD-3-Clause.txt). The exporter replays every citation against the exact indexed source. It does not bundle linked assets or rendered documentation builds. Other curated libraries are indexed from the operator's local Git object stores; their documentation is not shipped with the site or wheel.
+
+## Workspace dependencies
+
+The installed environment supplies prompt_toolkit (three-clause BSD terms), Pygments (BSD-2-Clause) and wcwidth (MIT), each with its own license. No dependency code is vendored. The registry's source licenses and exclusions remain per release. Acquired files stay in local storage. The public terminal example includes HTTPX documentation under the retained HTTPX license.

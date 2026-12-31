@@ -1,5 +1,7 @@
 # MCP over stdio
 
+See the [1.2 workspace guide](workspace.md) for managed pins, short commands and model-free MCP setup. The explicit index interfaces below remain available.
+
 Start `refbound --config /absolute/path/to/refbound.toml mcp` with a local MCP client. Use the installed executable's absolute path and the [example configuration](refbound.example.toml). The operator selects the index, limits and model root before launch. See [Codex, Claude Code, and Cursor configuration](../README.md#mcp-integration).
 
 | Tool | Result |

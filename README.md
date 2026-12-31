@@ -5,7 +5,7 @@
 
 Refbound is local-first documentation and dependency intelligence for exact Python package versions. Search committed documentation, replay source citations, and check direct Python call sites before an upgrade.
 
-The [1.1 engineering scope](docs/engineering-publication.md) covers retrieval, evidence inspection and static analysis. Start with `refbound search` or MCP `search_documentation`. Hybrid search combines BGE and FTS5 with identifier matches. Add `--rerank` to score hybrid candidates with MiniLM. Model-free search uses `--mode bm25`.
+The [1.2 product scope](docs/product-contract.md) covers retrieval, evidence inspection and static analysis. Start with `refbound search` or MCP `search_documentation`. Hybrid search combines BGE and FTS5 with identifier matches. Add `--rerank` to score hybrid candidates with MiniLM. Model-free search uses `--mode bm25`.
 
 Answer generation and automated evidence judgments remain experimental. The [original scientific policy](docs/release-policy-v2.md) and its [evaluation protocol](docs/evaluation-v1.1.md) remain unchanged. Scientific qualification failed. On the latest frozen evaluation, Refbound returned a correct answer to 22 of 88 answerable questions. See the [qualification results](docs/v1.1-qualification-results.md), [paired Context7 benchmark](docs/v1.1-context7-results.md), [ten-library development study](docs/v1.1-generalization.md) and [claim verification experiments](docs/v1.1-reasoning-development.md).
 
@@ -17,32 +17,32 @@ When documentation and installed code differ, Refbound resolves each request to 
 
 ## Installation
 
-Use the wheel and accompanying files from the [engineering release](https://github.com/orivstelq/Refbound/releases/tag/v1.1.0) once published. Until then, [v1.0.0](https://github.com/orivstelq/Refbound/releases/tag/v1.0.0) remains an experimental prerelease without the new search command. On macOS arm64 or Linux x86-64, download all listed assets to one directory and run with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+On macOS arm64 or Linux x86-64, install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Install the [GitHub release](https://github.com/orivstelq/Refbound/releases/tag/v1.2.0) in one command.
 
 ```sh
-shasum -a 256 -c SHA256SUMS
-uv venv --python 3.12.16 .refbound-env
-uv pip sync --python .refbound-env/bin/python --require-hashes requirements.txt
-uv pip install --no-deps --python .refbound-env/bin/python refbound-1.1.0-py3-none-any.whl
-export PATH="$PWD/.refbound-env/bin:$PATH"
-refbound --version
-refbound demo
-refbound init
-refbound doctor
+uv tool install --python 3.12 https://github.com/orivstelq/Refbound/releases/download/v1.2.0/refbound-1.2.0-py3-none-any.whl
+refbound
 ```
 
-`init` creates `refbound.sqlite3` in the current directory. To keep your index elsewhere, specify `--db /path/to/index.sqlite3` before each command, or use `--config` with the [example TOML](docs/refbound.example.toml). If the shell cannot find the installed command, run `uv tool update-shell` and start a new shell.
+In the terminal workspace, enter `/add httpx@0.28.1`, type `connection pooling` and expand a citation with `/source 1`. No weights, API keys or configuration files are needed. Prefer one-shot commands?
 
-The v1.1 CLI adds `refbound demo`, a first query over original sample documentation, and `refbound provision-model generator --plan`, which previews size and hardware guidance without downloading. The demo needs neither models nor an API key. See the [v1.1 quickstart and repository audit](docs/platform.md).
+```sh
+refbound add httpx@0.28.1
+refbound search "connection pooling" --open 1
+refbound project
+refbound connect codex
+```
+
+For a migration, add both pins and run `refbound audit httpx@0.28.1` from the project directory. The [workspace guide](docs/workspace.md) covers exact pins, model options, MCP setup, diagnostics, upgrade, recovery and uninstall. The explicit --db and --config examples below use separate legacy indexes.
 
 ### Source checkout
 
-For the checkout-only v1.1.0 probes below, use the matching revision and its locked development environment.
+For the checkout-only probes below, use the matching revision and its locked development environment.
 
 ```sh
 git clone https://github.com/orivstelq/Refbound.git
 cd Refbound
-git checkout v1.1.0
+git checkout v1.2.0
 uv sync --locked --python 3.12.16
 uv run --locked --offline refbound --version
 ```

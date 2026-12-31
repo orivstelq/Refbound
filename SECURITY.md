@@ -45,3 +45,7 @@ This is a scoped reachability assessment, not a fix. Keep the environment
 isolated from image-processing applications. Recheck the advisory before
 dependency updates and before adding any image input. Retest both platforms
 and rebuild the lock, SBOM and distributions after a compatible fix.
+
+## Managed network and local data boundary
+
+The 1.2 add and rebuild actions fetch only catalogued GitHub HTTPS repositories at full commits. A temporary bare repository has no checkout, credential helper, redirects, interactive authentication, recursive submodule fetch or system/global Git configuration. Git receives a restricted environment. The fetch monitor checks a 120-second process deadline, 256 MiB of staging files and 4,096 entries. Polling permits transient overshoot. Extraction enforces separate tree and source limits. Keep sufficient disk available. Do not run as administrator. Use a private application directory, trusted executable PATH and a maintained system Git. A terminal interruption may leave an already committed add, so inspect pins before retrying. Repeated additions are idempotent. Reports and recordings can contain private paths and excerpts. Share only reviewed examples. Client connection previews make no writes or trust decisions.
