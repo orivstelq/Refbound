@@ -15,7 +15,7 @@ from tokenizers import Tokenizer
 from refbound.embeddings import configure_offline_runtime
 from refbound.focus import Block, blocks
 from refbound.generator import _chat
-from refbound.inputs import RefboundError
+from refbound.inputs import RefboundError, exact_version
 from refbound.model_artifacts import GENERATOR, verify_model
 from refbound.requirements import Requirement, requirements
 from refbound.signals import _terms, warnings
@@ -173,7 +173,11 @@ def answer(row: dict[str, str], db: Path, evidence: Path, model: Decoder) -> dic
     p, v, q = row["package"], row["version"], row["question"]
     for item in json.loads(evidence.read_bytes())["combined"]:
         ref = CitationReference(**item["reference"])
-        if (ref.package, ref.version, ref.commit) != (p, v, row["commit"]):
+        if (ref.package, ref.version, ref.commit) != (
+            p,
+            exact_version(p, v).version_key,
+            row["commit"],
+        ):
             raise RefboundError("wrong snapshot")
         parents.append(verify_citation(db, p, v, ref, item["quote"]))
     parts = []
