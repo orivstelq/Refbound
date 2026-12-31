@@ -36,3 +36,7 @@
 - Reject invalid UTF-8 in MCP frames before dispatch.
 - Build and verify a wheel and source distribution. Disable Xenova downloads and preserve verification of entitled local reranker files.
 - Release experimentally with a development-calibrated policy. Independent human review and held-out evaluation remain pending.
+
+## 1.2.0
+
+Added a terminal workspace, managed exact Git pins, local project discovery, concise call-site migration reviews, source replay with context, client connection previews and opt-in lexical MCP defaults. Batched Git tree checks retain digest verification. Existing explicit index commands remain available. Scientific answer qualification remains unsuccessful.

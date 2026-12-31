@@ -1,5 +1,7 @@
 # Architecture
 
+See the [1.2 workspace guide](workspace.md) for managed pins, short commands and model-free MCP setup. The explicit index interfaces below remain available.
+
 Refbound stores local evidence for immutable versions of Python distributions. It uses a single SQLite store and a stdio boundary for external clients.
 
 1. **Ingest.** Select a local Git repository and ref or a curated release with a pinned commit and documentation selection. Read and verify immutable commit, tree and blob data through isolated Git commands. Parse UTF-8 Markdown, or scoped RST and MDX source, and atomically publish the version binding, snapshot occurrences and FTS rows. Identical chunks can share content storage without sharing version membership.
@@ -37,3 +39,7 @@ its documented corpus-wide statistics. A second bounded ranking pass
 can select contextual source windows for individual facets. Selection
 points back to a verified parent and exact source bytes. The CLI repeats
 the boundary and responsiveness checks after citation replay.
+
+## Managed workspace in 1.2
+
+The terminal layer shares action handlers with short commands. Project detection reuses the static dependency parser. The workspace writer serializes managed changes under an advisory lock, stages a SQLite backup, validates a pinned Git snapshot and its license file, then imports documents and supported declarations. Batched Git tree reads check frame order, byte budgets and each object digest independently. The original strict blob checks remain in place. SQLite backup commits validated changes to the live database. The active pin is updated separately by atomic rename and checked again on use. A failed selection can be recovered with use. Readers replay bytes from the stored snapshot. A cached add selects the existing pin. Incremental additions retain existing data, with a full database copy for isolation. Rebuild invalidates only that pin's optional vectors. Concurrent unmanaged writers against this database are unsupported.

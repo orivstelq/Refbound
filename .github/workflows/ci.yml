@@ -56,3 +56,18 @@ jobs:
           /usr/bin/time -p "$scratch/venv/bin/refbound" demo > "$scratch/first-query.json"
           "$python" "$GITHUB_WORKSPACE/probes/m6_package.py" "$scratch/install-check" \
             --dist "$scratch/dist"
+      - name: Smoke-test the wheel as an isolated developer tool
+        run: |
+          scratch="$RUNNER_TEMP/refbound-package"
+          export UV_TOOL_DIR="$scratch/tools" UV_TOOL_BIN_DIR="$scratch/bin"
+          export REFBOUND_HOME="$scratch/library"
+          cd "$scratch"
+          uv tool install --python 3.12.16 "$scratch"/dist/*.whl
+          export PATH="$UV_TOOL_BIN_DIR:$PATH"
+          refbound --version
+          refbound setup
+          refbound add httpx@0.28.1
+          refbound search "connection pooling" --open 1
+          refbound doctor --workspace
+          uv tool uninstall refbound
+          test -s "$REFBOUND_HOME/library.sqlite3"

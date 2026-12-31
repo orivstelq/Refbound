@@ -167,7 +167,8 @@ def _settings(args: argparse.Namespace) -> Settings:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="refbound", description="Manage local documentation evidence"
+        prog="refbound",
+        description="Run refbound for the workspace. See refbound help for quick commands.",
     )
     parser.add_argument("--version", action="version", version=f"refbound {version('refbound')}")
     parser.add_argument("--config", type=Path, help="local TOML configuration")
@@ -210,7 +211,12 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("list", help="list exact package bindings and commits")
     commands.add_parser("inspect", help="verify integrity and show snapshot statistics")
     commands.add_parser("doctor", help="report offline index, model, policy and MCP readiness")
-    commands.add_parser("mcp", help="serve read-only evidence and API tools over stdio")
+    mcp = commands.add_parser("mcp", help="serve read-only evidence and API tools over stdio")
+    mcp.add_argument(
+        "--lexical-default",
+        action="store_true",
+        help="use BM25 for search_documentation when no mode is requested",
+    )
     models = commands.add_parser("provision-model", help="download and verify a pinned local model")
     models.add_argument("kind", nargs="?", choices=tuple(MODELS), default="embedding")
     models.add_argument("--plan", action="store_true", help="report resource needs without writes")
@@ -391,7 +397,12 @@ def _migration_documentation(
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    from refbound import terminal
+
+    values = sys.argv[1:] if argv is None else argv
+    if terminal.handles(values) or values[:1] == ["models"]:
+        return terminal.run(values)
+    args = _parser().parse_args(values)
     exit_code = 0
     try:
         settings = _settings(args)
@@ -413,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
                         settings.policy.resolve(),
                         settings.retrieval,
                         settings.reranker,
+                        lexical_default=args.lexical_default,
                     )
                 )
             except asyncio.CancelledError:

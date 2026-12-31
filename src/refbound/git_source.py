@@ -1,5 +1,6 @@
 """Read local Git objects through an isolated, read-only Git view."""
 
+import io
 import os
 import re
 import selectors
@@ -10,7 +11,7 @@ from dataclasses import dataclass
 from hashlib import new
 from pathlib import Path
 from shutil import which
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from time import monotonic
 
 from refbound.inputs import InputError, Limits, RefboundError
@@ -54,6 +55,7 @@ def _run_git(
     *,
     object_dir: Path | None = None,
     missing_ok: bool = False,
+    input_fd: int | None = None,
 ) -> bytes:
     if timeout <= 0:
         raise RefboundError("Git snapshot preparation deadline exceeded")
@@ -88,7 +90,7 @@ def _run_git(
             command,
             cwd=git_dir,
             env=env,
-            stdin=subprocess.DEVNULL,
+            stdin=input_fd if input_fd is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         ) as process,
@@ -329,6 +331,36 @@ def _validate_raw_tree(tree: bytes, oid_width: int, *, skip_links: bool) -> None
         offset = end + 1 + oid_width
 
 
+def _check_trees(raw: bytes, oids: list[str], algorithm: str, skip_links: bool) -> None:
+    """Consume exact batch frames, separately enforcing the original total tree limit."""
+    stream = io.BytesIO(raw)
+    budget = _TREE_BYTES
+    for oid in oids:
+        header = stream.readline(96)
+        fields = header.split()
+        if (
+            len(fields) != 3
+            or fields[:2] != [oid.encode(), b"tree"]
+            or not fields[2].isdigit()
+            or not header.endswith(b"\n")
+        ):
+            raise RefboundError("invalid Git tree batch header")
+        size = int(fields[2])
+        if size > budget:
+            raise RefboundError("Git tree objects exceeded their output limit")
+        tree = stream.read(size)
+        if (
+            len(tree) != size
+            or stream.read(1) != b"\n"
+            or git_object_digest(algorithm, "tree", tree) != oid
+        ):
+            raise RefboundError("invalid Git tree object digest")
+        _validate_raw_tree(tree, len(oid) // 2, skip_links=skip_links)
+        budget -= size
+    if stream.read(1):
+        raise RefboundError("unexpected trailing Git tree object")
+
+
 def read_snapshot(
     repo: Path,
     ref: str,
@@ -430,13 +462,22 @@ def read_snapshot(
         root_tree = _read_oid(header[5:], length)
         tree = git("ls-tree", "-r", "-t", "-l", "-z", "--full-tree", commit, limit=_TREE_BYTES)
         files, tree_oids = _tree_files(tree, length, skip_links=skip_links)
-        tree_budget = _TREE_BYTES
-        for tree_oid in sorted(tree_oids | {root_tree}):
-            raw_tree = git("cat-file", "tree", tree_oid, limit=tree_budget)
-            tree_budget -= len(raw_tree)
-            if git_object_digest(algorithm, "tree", raw_tree) != tree_oid:
-                raise RefboundError("invalid Git tree object digest")
-            _validate_raw_tree(raw_tree, length // 2, skip_links=skip_links)
+        # Thousands of subprocess launches dominated large snapshots. Feed only validated
+        # full IDs via a private file so stdin cannot block bounded stdout/stderr draining.
+        ordered = sorted(tree_oids | {root_tree})
+        with TemporaryFile(dir=isolated) as ids:
+            ids.write("".join(oid + "\n" for oid in ordered).encode("ascii"))
+            ids.seek(0)
+            raw = _run_git(
+                executable,
+                isolated,
+                ("cat-file", "--batch"),
+                min(limits.git_seconds, deadline - monotonic()),
+                _TREE_BYTES + 96 * len(ordered),
+                object_dir=objects,
+                input_fd=ids.fileno(),
+            )
+        _check_trees(raw, ordered, algorithm, skip_links)
         wanted = select(tuple(path for path, _, _ in files))
         selected = [(path, oid, size) for path, oid, size in files if path in wanted]
         if len(selected) != len(wanted):

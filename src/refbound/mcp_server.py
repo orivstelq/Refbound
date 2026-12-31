@@ -365,6 +365,8 @@ async def serve(
     policy_path: Path,
     retrieval: RetrievalSettings,
     reranking: RerankSettings,
+    *,
+    lexical_default: bool = False,
 ) -> None:
     if version("mcp") != MCP_SDK_VERSION:
         raise RefboundError("MCP requires the locked SDK; run uv sync --locked")
@@ -554,6 +556,8 @@ async def serve(
                 return _error(
                     "INVALID_ARGUMENTS", "provide bounded arguments matching the tool schema"
                 )
+            if lexical_default and name == "search_documentation" and "mode" not in args:
+                args = {**args, "mode": "bm25"}
             lane = (
                 "inference"
                 if name in ("search_documentation", "query_evidence")

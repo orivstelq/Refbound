@@ -1,5 +1,7 @@
 # CLI reference
 
+See the [1.2 workspace guide](workspace.md) for managed pins, short commands and model-free MCP setup. The explicit index interfaces below remain available.
+
 Run `refbound --help` for global options and `refbound COMMAND --help` for exact arguments. Put `--config`, `--db` and `--model-root` before the command. Explicit flags override the [local TOML settings](refbound.example.toml); paths in TOML resolve relative to the file. Use `uv run --locked --offline refbound` from a locked checkout or the console entry point in an installed environment.
 
 | Command | Purpose |
