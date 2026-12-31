@@ -17,10 +17,10 @@ When documentation and installed code differ, Refbound resolves each request to 
 
 ## Installation
 
-On macOS arm64 or Linux x86-64, install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Install the [GitHub release](https://github.com/orivstelq/Refbound/releases/tag/v1.2.0) in one command.
+On macOS arm64 or Linux x86-64, install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Install the [GitHub release](https://github.com/orivstelq/Refbound/releases/tag/v1.2.1) in one command.
 
 ```sh
-uv tool install --python 3.12 https://github.com/orivstelq/Refbound/releases/download/v1.2.0/refbound-1.2.0-py3-none-any.whl
+uv tool install --python 3.12 https://github.com/orivstelq/Refbound/releases/download/v1.2.1/refbound-1.2.1-py3-none-any.whl
 refbound
 ```
 
@@ -42,7 +42,7 @@ For the checkout-only probes below, use the matching revision and its locked dev
 ```sh
 git clone https://github.com/orivstelq/Refbound.git
 cd Refbound
-git checkout v1.2.0
+git checkout v1.2.1
 uv sync --locked --python 3.12.16
 uv run --locked --offline refbound --version
 ```

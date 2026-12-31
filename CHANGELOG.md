@@ -40,3 +40,7 @@
 ## 1.2.0
 
 Added a terminal workspace, managed exact Git pins, local project discovery, concise call-site migration reviews, source replay with context, client connection previews and opt-in lexical MCP defaults. Batched Git tree checks retain digest verification. Existing explicit index commands remain available. Scientific answer qualification remains unsuccessful.
+
+## 1.2.1
+
+Queue up to two waiting MCP documentation searches per lane within the original deadline. Preserve read-only tools and bounded overload errors.
