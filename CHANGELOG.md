@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0.dev1 (unreleased engineering candidate)
+
+- Inspect pinned API parameters, declaration defaults and verified source locations from the terminal.
+- Resolve project dependencies for read-only MCP searches, preview client configuration and request compact responses.
+- Offer focused MiniLM scoring while preserving complete parent passages. Keep hybrid as the routine neural mode.
+- Test direct ONNX inference without FastEmbed or Pillow. Legacy m3-v1 parity remains a release blocker. See SECURITY.md before testing an upgrade.
+- Preserve experimental answer status. Neither RB-MCP-4 pilot admitted the primary comparison.
+
 ## 1.1.0 (engineering scope)
 
 - Add retrieval-only `search` and `search_documentation` with optional MiniLM reranking. Preserve legacy interfaces.

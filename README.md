@@ -17,7 +17,7 @@ When documentation and installed code differ, Refbound resolves each request to 
 
 ## Installation
 
-For the unreleased branch, see the [isolated development and migration guide](docs/development-1.3.md).
+For the unreleased branch, see the [isolated development and migration guide](docs/development-1.3.md). It covers static parameter lookup, project-aware MCP and the unresolved legacy M3 compatibility check.
 
 On macOS arm64 or Linux x86-64, install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Install the [GitHub release](https://github.com/orivstelq/Refbound/releases/tag/v1.2.1) in one command.
 
