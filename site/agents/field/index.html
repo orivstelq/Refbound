@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What changed when Codex used search? · Refbound</title>
+  <meta name="description" content="A paired development study of Python repairs in Codex with optional local documentation search, including source checks and limitations.">
+  <link rel="icon" href="../../assets/refbound-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../style.css">
+  <link rel="stylesheet" href="../study.css">
+</head>
+<body>
+  <header class="page masthead">
+    <a href="../../" aria-label="Refbound home"><img src="../../assets/refbound.svg" width="144" height="40" alt="Refbound"></a>
+    <nav aria-label="Main"><a href="../../">Overview</a><a href="../../docs/">Documentation</a><a href="../../libraries/">Supported Libraries</a><a href="../../demo/">Interactive Demo</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
+  </header>
+  <main class="page demo study">
+    <p class="eyebrow">Field notes &nbsp; / &nbsp; RB-MCP-3 &nbsp; / &nbsp; Python maintenance</p>
+    <h1>What changed when Codex used search?</h1>
+    <p class="lead">Codex solved every repair without calling Refbound. We then asked it to search on six of the tasks. It found verifiable source passages, but there were no failed repairs left to improve.</p>
+    <nav class="demo-nav" aria-label="Study sections"><a href="#results">Correctness</a><a href="#evidence">Requested searches</a><a href="#path">Architecture</a><a href="#protocol">Reproduction</a><a href="../">Earlier study</a></nav>
+    <section class="panel" id="results">
+      <p class="eyebrow">01 &nbsp; / &nbsp; Normal use</p>
+      <h2>Three configurations, the same result</h2>
+      <p>We ran each of twelve new repairs twice per configuration. The two enabled configurations exposed seven read-only tools, including search. The agent could inspect the installed library in all three configurations.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Repair results and elapsed time">
+        <table><caption>72 fresh sessions · elapsed time includes startup</caption>
+        <thead><tr><th scope="col">Configuration</th><th scope="col">Full repairs</th><th scope="col">Visible tests</th><th scope="col">Hidden tests</th><th scope="col">Median</th><th scope="col">p95</th><th scope="col">MCP calls</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Codex alone</th><td>24/24</td><td>48/48</td><td>86/86</td><td>19.79 s</td><td>29.88 s</td><td>Unavailable</td></tr>
+          <tr><th scope="row">Codex + hybrid</th><td>24/24</td><td>48/48</td><td>86/86</td><td>22.70 s</td><td>31.77 s</td><td>0</td></tr>
+          <tr><th scope="row">Codex + hybrid and MiniLM</th><td>24/24</td><td>48/48</td><td>86/86</td><td>21.60 s</td><td>31.37 s</td><td>0</td></tr>
+        </tbody></table>
+      </div>
+      <p>All 48 enabled sessions discovered the tools. None called them. No primary citation measurements exist. Timing differences cannot be attributed to ranking. No invalid final API calls surfaced in the tested paths. Untested branches can still fail.</p>
+      <h3>What the repairs covered</h3>
+      <p>HTTPX proxy routing and streaming, FastAPI request scopes and sparse responses, Pydantic serialization and aliases, SQLAlchemy transfers and streamed results, pandas reconciliation and label alignment, and pytest fixture and environment isolation.</p>
+      <p>All nine separate controls passed. They asked about an unavailable HTTPX pin, a missing private run record and a pandas option incorrectly attributed to SQLAlchemy.</p>
+    </section>
+    <section class="panel" id="evidence">
+      <p class="eyebrow">02 &nbsp; / &nbsp; Requested use</p>
+      <h2>140 source checks, two repeated searches</h2>
+      <p>In twelve separate sessions we explicitly asked Codex to search. Both configurations passed six of six repairs. Hybrid returned 60 matching occurrences in six calls. MiniLM returned 80 in eight calls, repeating identical searches on the Pydantic and pandas tasks. Median total search time per session was 0.55 s for hybrid and 4.22 s with MiniLM.</p>
+      <h3>A recorded FastAPI request</h3>
+      <p>The adapter set the mode. This is the tool input after removing transport metadata.</p>
+      <pre><code>{
+  &quot;name&quot;: &quot;search_documentation&quot;,
+  &quot;arguments&quot;: {
+    &quot;package&quot;: &quot;fastapi&quot;,
+    &quot;version&quot;: &quot;0.100.0&quot;,
+    &quot;query&quot;: &quot;response_model response_model_exclude_unset response_model_by_alias dict return annotation Pydantic v2&quot;,
+    &quot;mode&quot;: &quot;hybrid&quot;
+  }
+}</code></pre>
+      <p>Hybrid returned <a href="https://github.com/fastapi/fastapi/blob/f8356d9fffcc728062cc4dbfc905882969bd5123/docs/en/docs/tutorial/response-model.md#L349-L389">response-model.md, lines 349 to 389</a> first in 0.533 seconds. Every quoted byte interval matched its pinned upstream file. A matching excerpt can still miss a condition.</p>
+      <h3>Where search fell short</h3>
+      <p>Both pandas configurations ranked release notes first on a label alignment task. Even after a repeat, the MiniLM results contained just one of two target terms. That check measures vocabulary, not whether the evidence was enough to write the patch.</p>
+      <p>On a separate earlier merge question, the indicator section ranked 28th, outside MiniLM’s 20 candidates. Asking about <code>merge indicator left_only right_only both</code> found it first. Try separate queries for distinct requirements.</p>
+    </section>
+    <section class="panel" id="queue">
+      <p class="eyebrow">03 &nbsp; / &nbsp; Engineering check</p>
+      <h2>When four searches arrive together</h2>
+      <p>In a local four-call burst including a duplicate, 1.2.0 completed one search and returned three busy responses. With 1.2.1, three searches completed and one received <code>SERVER_BUSY</code>. The third result took 11.47 s. Two searches can wait behind a worker, within their existing deadlines. This check measures overload handling separately from coding correctness.</p>
+      <p><a href="httpx.cast" download>Download the 1.2.1 HTTPX terminal recording</a> · <a href="../../docs/#mcp">Configure MCP</a></p>
+    </section>
+    <section class="panel" id="path">
+      <p class="eyebrow">04 &nbsp; / &nbsp; Architecture</p>
+      <h2>From a dependency pin to a source line</h2>
+      <ol class="flow" aria-label="Evidence request and response path">
+        <li><strong>Request</strong>Developer in the terminal or coding agent</li>
+        <li><strong>Interface</strong>Local CLI or read-only MCP tools</li>
+        <li><strong>Index</strong>SQLite, exact version and Git commit</li>
+        <li><strong>Ranking</strong>FTS5 or fusion with BGE and identifiers</li>
+        <li><strong>Optional</strong>MiniLM scores query and passage pairs</li>
+        <li><strong>Evidence</strong>Verify file identity, quote and byte interval</li>
+        <li><strong>Decision</strong>Developer or agent writes and tests a change</li>
+      </ol>
+      <p>Refbound supplies source passages and static checks. The caller interprets them. A correct citation can still omit a condition, and successful argument binding does not guarantee behavior.</p>
+      <p>For example, HTTPX 0.28.1 removed <code>proxies</code>. Check the exact version before replacing a routing map with a single proxy. <a href="../../tour-90.png">View a recorded terminal audit</a> or <a href="../../demo/">try the interactive demo</a>.</p>
+    </section>
+    <section class="panel" id="protocol">
+      <p class="eyebrow">05 &nbsp; / &nbsp; Method</p>
+      <h2>How to repeat the comparison</h2>
+      <p>Use fresh projects and pinned dependencies. Check the starter and reference solutions against both test suites. Run Codex CLI 0.177.1 with gpt-6.3-astra at low reasoning effort, with identical access except for MCP. Balance the six orders and reverse them on the repeat. Allow 180 seconds per run. Score submissions outside the workspace.</p>
+      <p>All twelve task pairs tied in both blocks. Resampling those ties yields a zero-width interval that cannot establish equivalence. Two pilots had already indicated a ceiling. The tasks and review were AI-assisted. This is a development study without independent scientific validation.</p>
+      <p><a href="https://github.com/orivstelq/Refbound/blob/main/docs/research/rb-mcp-3.md">Review the protocol, pins and per-task results</a>. Hidden tests and session traces remain private. The stopped second study and the original scores remain separate.</p>
+    </section>
+  </main>
+  <footer class="page footer"><p>Refbound · Developer study</p><nav aria-label="Footer"><a href="../../docs/">Documentation</a><a href="../">Original study</a><a href="../../demo/">Interactive demo</a></nav></footer>
+</body>
+</html>
