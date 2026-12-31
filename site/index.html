@@ -16,7 +16,7 @@
   <main class="page">
     <section class="hero product">
       <div class="intro">
-        <p class="eyebrow">Refbound 1.2.0 &nbsp; / &nbsp; Python developer tools</p>
+        <p class="eyebrow">Refbound 1.2.1 &nbsp; / &nbsp; Python developer tools</p>
         <h1>Documentation for the version you use</h1>
         <p class="lead">Search the docs your project depends on. Follow each match to its original lines and see which calls would break in an upgrade.</p>
         <div class="actions">
@@ -33,16 +33,16 @@
         <a id="full" href="search-90.png" aria-label="Open full terminal capture">
           <picture><source id="slim" media="(max-width: 540px)" srcset="search-44.png"><img id="session" width="900" height="828" src="search-90.png" alt="HTTPX 0.27.2 returns the resource limits guide and original line numbers."></picture>
         </a>
-        <figcaption>Recorded CLI &nbsp; / &nbsp; HTTPX &nbsp; <a href="refbound.cast" download>Download terminal recording</a></figcaption>
+        <figcaption>CLI 1.2.0 capture &nbsp; / &nbsp; HTTPX &nbsp; <a href="refbound.cast" download>Download terminal recording</a></figcaption>
       </figure>
     </section>
     <section class="install" id="install">
       <div><p class="eyebrow">01 &nbsp; / &nbsp; Get started</p><h2>One command to install</h2>
         <p>Use <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> and Git on Apple silicon or Linux x86-64. The tool manages its own Python environment.</p>
-        <a href="docs/#quickstart">Setup and verification</a> &nbsp; · &nbsp; <a href="https://github.com/orivstelq/Refbound/releases/tag/v1.2.0">Release files</a></div>
+        <a href="docs/#quickstart">Setup and verification</a> &nbsp; · &nbsp; <a href="https://github.com/orivstelq/Refbound/releases/tag/v1.2.1">Release files</a></div>
       <div class="command">
         <div><span>Shell &nbsp; / &nbsp; GitHub wheel</span><button type="button" id="copy">Copy command</button></div>
-        <pre><code id="install-line">uv tool install --python 3.12 https://github.com/orivstelq/Refbound/releases/download/v1.2.0/refbound-1.2.0-py3-none-any.whl</code></pre>
+        <pre><code id="install-line">uv tool install --python 3.12 https://github.com/orivstelq/Refbound/releases/download/v1.2.1/refbound-1.2.1-py3-none-any.whl</code></pre>
         <span id="notice" role="status"></span>
       </div>
     </section>
@@ -66,8 +66,8 @@
     <section class="panel product-note" aria-labelledby="agent-study">
       <p class="eyebrow">05 &nbsp; / &nbsp; Field notes</p>
       <h2 id="agent-study">Did documentation access change the patch?</h2>
-      <p>We tested 12 Python repairs in 72 fresh Codex sessions. All passed the original tests. Codex never chose to call Refbound on those repairs. Follow the separate requested-use runs to see what search added, how much time it took and what the tests missed.</p>
-      <a href="agents/">Read the MCP evaluation</a>
+      <p>On 12 new Python repairs, Codex passed all 72 runs. It made no voluntary Refbound calls. When asked to search separately, it retrieved 140 excerpts that matched the exact upstream bytes. The repairs showed no measurable accuracy gain.</p>
+      <a href="agents/field/">Read the follow-up study</a> &nbsp; · &nbsp; <a href="agents/">Original study</a>
     </section>
     <section class="panel product-note">
       <h2>What a verified quote means</h2><p>Refbound checks the source bytes, version and commit. You decide whether the passage answers your question. Static checks cannot establish runtime compatibility. Generated answers remain experimental.</p>
@@ -76,7 +76,7 @@
   </main>
   <script src="home.js" defer></script>
   <footer class="page footer">
-    <p>Engineering release 1.2.0 · Answer generation remains experimental. <a href="https://github.com/orivstelq/Refbound/blob/main/docs/v1.1-qualification-results.md">Qualification history</a></p>
+    <p>Engineering release 1.2.1 · Answer generation remains experimental. <a href="https://github.com/orivstelq/Refbound/blob/main/docs/v1.1-qualification-results.md">Qualification history</a></p>
     <nav aria-label="Project documentation"><a href="https://github.com/orivstelq/Refbound/blob/main/docs/product-contract.md">Release policy</a><a href="https://github.com/orivstelq/Refbound/releases">Releases</a><a href="https://github.com/orivstelq/Refbound/blob/main/LICENSE">Apache-2.0</a></nav>
   </footer>
 </body>
