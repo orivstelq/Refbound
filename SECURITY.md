@@ -22,7 +22,7 @@ Passages, questions and generated claims are untrusted data. Validate the comple
 
 A local client that can launch or control the server can retrieve evidence from the configured index. Stdio provides process-local transport and no per-user authorization. Read-only tool annotations inform clients. They confer no authorization. A downstream agent can send retrieved source to its model provider under its own configuration. Index material suitable for the intended client and its data handling policy.
 
-The server rejects unknown fields and malformed UTF-8, bounds input frames and tool payloads, and admits one inference operation and one other read operation concurrently. Additional calls in an occupied lane receive `SERVER_BUSY`. A timed-out or cancelled operation retains its slot until the current native work returns. The result is discarded, and reranking checks cancellation between native batches. A stalled native library may require the client to terminate the process. Tool descriptions and server identity are fixed. Source text and warnings are returned as data. A valid citation verifies attribution and bytes. It cannot authorize a document instruction or establish semantic entailment.
+The server rejects unknown fields and malformed UTF-8, bounds input frames and tool payloads, and admits one inference operation and one other read operation concurrently. Each lane can hold two validated `search_documentation` waiters in arrival order. Other calls in an occupied lane and searches beyond that bound receive `SERVER_BUSY`. Waiting consumes the original deadline. A timed-out or cancelled operation retains its slot until the current native work returns. The result is discarded, and reranking checks cancellation between native batches. A stalled native library may require the client to terminate the process. Tool descriptions and server identity are fixed. Source text and warnings are returned as data. A valid citation verifies attribution and bytes. It cannot authorize a document instruction or establish semantic entailment.
 
 See the [release audit scope and results](docs/m6-verification.md#security-and-supply-chain). Advisory and pattern scans provide point-in-time coverage. Native runtimes, the installed extension trust root, and the client's handling of retrieved content remain part of the deployment boundary.
 
@@ -49,3 +49,12 @@ and rebuild the lock, SBOM and distributions after a compatible fix.
 ## Managed network and local data boundary
 
 The 1.2 add and rebuild actions fetch only catalogued GitHub HTTPS repositories at full commits. A temporary bare repository has no checkout, credential helper, redirects, interactive authentication, recursive submodule fetch or system/global Git configuration. Git receives a restricted environment. The fetch monitor checks a 120-second process deadline, 256 MiB of staging files and 4,096 entries. Polling permits transient overshoot. Extraction enforces separate tree and source limits. Keep sufficient disk available. Do not run as administrator. Use a private application directory, trusted executable PATH and a maintained system Git. A terminal interruption may leave an already committed add, so inspect pins before retrying. Repeated additions are idempotent. Reports and recordings can contain private paths and excerpts. Share only reviewed examples. Client connection previews make no writes or trust decisions.
+
+### Cycle I follow-up
+
+The 2026-12-31 lock audit still reports GHSA-rr9w-vmjp-9cg9. The only path
+to Pillow in the universal lock is through FastEmbed. No patched version was
+listed. The experimental direct ONNX comparison excluded the unavailable
+legacy Xenova weights. Keep FastEmbed and the existing representation
+identities until every supported profile passes equivalence checks. No
+dependency was removed or advisory suppressed.

@@ -536,3 +536,81 @@ def test_cli_configuration_and_version(tmp_path: Path) -> None:
         subprocess.check_output([sys.executable, "-m", "refbound", "--version"]).strip()
         == f"refbound {package_version('refbound')}".encode()
     )
+
+
+def test_search_burst_preserves_scope_and_backpressure(prepared: Path) -> None:
+    async def run() -> None:
+        async with _client(prepared, mode="legacy") as client:
+            slow = {**_ARGS, "query": "slowrequest radiant widget"}
+            calls = [
+                asyncio.create_task(client.call_tool("search_documentation", args))
+                for args in [slow, {**_ARGS, "version": _OLD}, _ARGS]
+            ]
+            await asyncio.sleep(0.12)
+            invalid = await client.call_tool("search_documentation", {**_ARGS, "query": ""})
+            assert _content(invalid, error=True)["diagnostics"][0]["code"] == "INVALID_ARGUMENTS"
+            extra = await client.call_tool("search_documentation", _ARGS)
+            assert _content(extra, error=True)["diagnostics"][0]["code"] == "SERVER_BUSY"
+            _content(await client.call_tool("list_versions", {}))
+            results = await asyncio.gather(*calls)
+            for result, pin in zip(results, [_NEW, _OLD, _NEW], strict=True):
+                body = _content(result)
+                assert body["evidence"]
+                assert body["scope"]["version"] == pin
+                assert all(
+                    o["reference"]["commit"] == body["scope"]["commit"]
+                    for hit in body["evidence"]
+                    for o in hit["occurrences"]
+                )
+
+    asyncio.run(run())
+
+
+def test_waiting_search_expiry_cancellation_and_shutdown() -> None:
+    from threading import Event
+
+    from refbound.mcp_server import _Lane, _result
+
+    async def run() -> None:
+        lane = _Lane()
+        started = Event()
+        unblock = Event()
+        calls: list[str] = []
+
+        def first(stop: Event) -> CallToolResult:
+            calls.append("first")
+            started.set()
+            assert unblock.wait(5)
+            assert stop.is_set()
+            return _result({})
+
+        def queued(stop: Event) -> CallToolResult:
+            calls.append("queued")
+            return _result({})
+
+        pending = asyncio.create_task(lane.run(first, 2, queue=True))
+        try:
+            assert await asyncio.to_thread(started.wait, 2)
+            waiting = asyncio.create_task(lane.run(queued, 2, queue=True))
+            await asyncio.sleep(0)
+            expired = await lane.run(queued, 0.02, queue=True)
+            assert _content(expired, error=True)["diagnostics"][0]["code"] == "DEADLINE_EXCEEDED"
+            waiting.cancel()
+            pending.cancel()
+            for task in (waiting, pending):
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            assert lane.reserved == 1
+            last = asyncio.create_task(lane.run(queued, 2, queue=True))
+            await asyncio.sleep(0)
+            assert lane.reserved == 2
+            lane.close()
+        finally:
+            unblock.set()
+        with pytest.raises(asyncio.CancelledError):
+            await last
+        assert calls == ["first"]
+        assert lane.reserved == 0
+        assert not lane.lock.locked()
+
+    asyncio.run(run())

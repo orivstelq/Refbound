@@ -5,7 +5,7 @@
 Use macOS on Apple silicon or Linux x86-64, Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Install the wheel from the official GitHub release. No PyPI package is designated. uv manages Python 3.12 and the isolated tool environment. If your shell cannot see the command, run `uv tool update-shell` and open a new shell.
 
 ```sh
-uv tool install --python 3.12 https://github.com/orivstelq/Refbound/releases/download/v1.2.0/refbound-1.2.0-py3-none-any.whl
+uv tool install --python 3.12 https://github.com/orivstelq/Refbound/releases/download/v1.2.1/refbound-1.2.1-py3-none-any.whl
 refbound --version
 refbound
 ```

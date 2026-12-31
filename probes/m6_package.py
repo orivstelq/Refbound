@@ -32,7 +32,7 @@ _REQUIRED = {
     "refbound/migrations/002.sql",
     "refbound/policies/m3-v1.json",
 }
-_VERSION = "1.2.0"
+_VERSION = "1.2.1"
 _FORBIDDEN = {
     ".cache",
     ".git",
