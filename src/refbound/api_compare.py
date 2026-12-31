@@ -575,6 +575,18 @@ def compare(database: Path, package: str, old: str, new: str, symbol: str) -> Co
     return compare_many(database, package, old, new, (symbol,))[0]
 
 
+def declaration(database: Path, binding: Binding, symbol: str) -> Endpoint:
+    """Use the comparison reader, including its integrity and uncertainty checks."""
+    name = import_name(symbol)
+    with connection(database) as db, transaction(db):
+        schema_version(db)
+        side = _endpoint(db, binding.package, binding.version, name)
+        # The managed selection may have been replaced before opening this reader.
+        if side.scope != logical_scope(binding):
+            raise RefboundError("API snapshot changed. Check the exact version with refbound pins")
+        return side
+
+
 def compare_many(
     database: Path, package: str, old: str, new: str, symbols: tuple[str, ...]
 ) -> list[Comparison]:

@@ -138,3 +138,11 @@ def test_git_batch_rejects_wrong_type_digest_order_and_incomplete_frames() -> No
     ]:
         with pytest.raises(RefboundError):
             _check_trees(bad, [oid], "sha1", True)
+
+
+def test_managed_focus_does_not_silently_change_modes(managed: Path) -> None:
+    workspace.change("sample@1.0", "add")
+    for flags in (["--rerank"], ["--mode", "bm25"], ["--limit", "11"]):
+        assert main(["search", "Pool", "--focused", *flags]) == 2
+    with pytest.raises(InputError, match="exact pin"):
+        search("Pool", "")

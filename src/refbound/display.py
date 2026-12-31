@@ -73,6 +73,41 @@ def cards(result: QueryResult, ms: float) -> None:
     print()
 
 
+def declaration(data: dict[str, Any]) -> None:
+    side = data["endpoint"]
+    scope = side["scope"]
+    title(
+        f"{data['symbol']}   /   {scope['package']} {scope['version']}",
+        f"Static declaration   ·   {scope['commit'][:12]}",
+    )
+    if p := data["declaration"]:
+        if p["default"] is not None:
+            label = f"default expression = {p['default']}"
+        else:
+            label = "required" if p["required"] else "no declared default"
+        line(f"{p['name']}   {p['kind']}   {label}")
+    elif data["status"] == "PRESENT":
+        symbol = side["symbol"]
+        line(symbol["kind"])
+        if symbol["parameters"] is not None:
+            names = [p["name"] for p in symbol["parameters"]]
+            line("Parameters   " + (", ".join(names) or "none"))
+            if names:
+                line("Use --parameter NAME to inspect a declared default.", "2")
+    elif data["status"] == "NOT_DECLARED":
+        line(f"No explicit parameter named {data['parameter']}. Use check-calls for binding.")
+    elif data["status"] == "ABSENT":
+        line("No public declaration found in this static inventory.")
+    else:
+        line("Declaration or signature unresolved. Check catalog for API coverage.")
+    for issue in side["diagnostics"][:3]:
+        line(issue["code"], "2")
+    for citation in side["evidence"]:
+        r = citation["reference"]
+        line(f"{r['role']}   {r['source_path']}  L{r['start_line']}–{r['end_line']}", "2")
+    line("Runtime behavior is unverified. Use --json for full references.", "2")
+
+
 def source(data: dict[str, Any]) -> None:
     c = data["citation"]
     title(
