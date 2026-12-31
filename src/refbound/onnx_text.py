@@ -35,6 +35,9 @@ class TextGraph:
         self.raw = Tokenizer.from_str(tokenizer.to_str())
         self.raw.no_padding()
         self.raw.no_truncation()
+        if model != EMBEDDING:
+            # Pair diagnostics compare sequence lengths without batch padding.
+            self.raw.enable_truncation(512, direction="right", strategy="longest_first")
         tokenizer.enable_truncation(512, direction="right", strategy="longest_first")
         tokenizer.enable_padding(pad_id=pad_id, pad_token=pad, direction="right")
         self.tokenizer = tokenizer

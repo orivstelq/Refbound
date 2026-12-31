@@ -119,7 +119,7 @@ class Reranker:
             )
             raise RefboundError(f"could not load the pinned reranker: {error}.{hint}") from error
         # Pair sequence IDs must reflect truncation, unlike standalone counts.
-        return graph, graph.tokenizer
+        return graph, graph.raw
 
     def score(
         self,
