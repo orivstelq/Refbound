@@ -14,61 +14,64 @@
     <nav aria-label="Main"><a aria-current="page" href="./">Overview</a><a href="docs/">Documentation</a><a href="libraries/">Supported Libraries</a><a href="demo/">Interactive Demo</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
   </header>
   <main class="page">
-    <section class="hero">
-      <div>
+    <section class="hero product">
+      <div class="intro">
+        <p class="eyebrow">Refbound 1.2.0 &nbsp; / &nbsp; Python developer tools</p>
         <h1>Documentation for the version you use</h1>
-        <p class="lead">Search Python documentation on your machine. Inspect the exact lines behind each match and check how an upgrade affects your code.</p>
+        <p class="lead">Search the docs your project depends on. Follow each match to its original lines and see which calls would break in an upgrade.</p>
         <div class="actions">
-          <a class="button primary" href="demo/">Interactive demo</a>
-          <a class="button" href="#install">Installation</a>
-          <a class="quiet" href="https://github.com/orivstelq/Refbound">GitHub</a>
+          <a class="button primary" href="#install">Install Refbound</a>
+          <a class="button" href="demo/">Try the browser demo</a>
         </div>
+        <p class="small">Local search &nbsp; / &nbsp; No API key &nbsp; / &nbsp; Apache-2.0</p>
       </div>
-      <article class="preview" aria-labelledby="preview-title">
-        <div class="preview-top"><span>Upgrade analysis</span><span class="mono">HTTPX</span></div>
-        <div class="preview-body">
-          <p class="mono version-pair">0.27.2 <span aria-label="to">→</span> 0.28.1</p>
-          <h2 id="preview-title">httpx.Client</h2>
-          <ul class="change-list">
-            <li><span><code>app</code> removed</span><strong>Breaking</strong></li>
-            <li><span><code>proxies</code> removed</span><strong>Breaking</strong></li>
-            <li><span><code>verify</code> annotation changed</span><small>Review</small></li>
-          </ul>
-          <a href="demo/#upgrade">Inspect the declarations <span aria-hidden="true">→</span></a>
+      <figure class="workbench">
+        <div class="switcher" aria-label="Terminal captures" role="group">
+          <button type="button" data-view="search" aria-pressed="true">01 &nbsp; Search</button>
+          <button type="button" data-view="tour" aria-pressed="false">02 &nbsp; Upgrade audit</button>
         </div>
-        <p class="preview-foot">Recorded Refbound audit of pinned HTTPX commits.</p>
-      </article>
-    </section>
-    <section class="features" aria-label="Capabilities">
-      <article><p class="eyebrow">01 / Find</p><h2>Pin the source</h2><p>Search indexed documentation by exact version. An unavailable version returns no evidence.</p></article>
-      <article><p class="eyebrow">02 / Check</p><h2>Replay citations</h2><p>Inspect the original file, byte span, and quote behind a passage. Replay the quote against its pinned commit.</p></article>
-      <article><p class="eyebrow">03 / Compare</p><h2>Inspect an upgrade</h2><p>Compare Python declarations and check how calls bind across versions. Dynamic behavior can remain unknown.</p></article>
-    </section>
-    <section class="panel">
-      <p class="eyebrow">Engineering release · 1.1.0</p>
-      <h2>From a keyword to a source line</h2>
-      <p>FTS5 matches words and headings. BGE finds related passages. Hybrid search combines their ranks with exact identifier matches inside one version. MiniLM can rescore those candidates locally. No answer model runs during search.</p>
-      <figure class="screen">
-        <picture><source media="(max-width: 640px)" srcset="search-390.png"><img class="capture" loading="lazy" src="search-1440.png" alt="HTTPX 0.28.1 timeout results with the pinned commit, ranked passage and original source information"></picture>
-        <figcaption>Browser search for <code>timeout</code> in HTTPX 0.28.1. This demo uses a local lexical index. <a href="httpx-license.txt">HTTPX license</a></figcaption>
+        <a id="full" href="search-90.png" aria-label="Open full terminal capture">
+          <picture><source id="slim" media="(max-width: 540px)" srcset="search-44.png"><img id="session" width="900" height="828" src="search-90.png" alt="HTTPX 0.27.2 returns the resource limits guide and original line numbers."></picture>
+        </a>
+        <figcaption>Recorded CLI &nbsp; / &nbsp; HTTPX &nbsp; <a href="refbound.cast" download>Download terminal recording</a></figcaption>
       </figure>
-      <p><a href="docs/#ranking">Compare retrieval modes</a> · <a href="demo/#search">Try browser search</a> · <a href="docs/#mcp">Connect an MCP client</a></p>
     </section>
     <section class="install" id="install">
-      <div><h2>Install from GitHub</h2><p>Download all five assets from <a href="https://github.com/orivstelq/Refbound/releases/tag/v1.1.0">v1.1.0</a>. Use Git, uv and Python 3.12.16 on macOS arm64 or Linux x86-64. Exact-version lexical search and static API analysis run without model files or an API key.</p>
-        <a href="docs/#quickstart">Start with a first query →</a>
+      <div><p class="eyebrow">01 &nbsp; / &nbsp; Get started</p><h2>One command to install</h2>
+        <p>Use <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> and Git on Apple silicon or Linux x86-64. The tool manages its own Python environment.</p>
+        <a href="docs/#quickstart">Setup and verification</a> &nbsp; · &nbsp; <a href="https://github.com/orivstelq/Refbound/releases/tag/v1.2.0">Release files</a></div>
+      <div class="command">
+        <div><span>Shell &nbsp; / &nbsp; GitHub wheel</span><button type="button" id="copy">Copy command</button></div>
+        <pre><code id="install-line">uv tool install --python 3.12 https://github.com/orivstelq/Refbound/releases/download/v1.2.0/refbound-1.2.0-py3-none-any.whl</code></pre>
+        <span id="notice" role="status"></span>
       </div>
-      <pre><code>shasum -a 256 -c SHA256SUMS
-uv venv --python 3.12.16 .refbound-env
-uv pip sync --python .refbound-env/bin/python --require-hashes requirements.txt
-uv pip install --no-deps --python .refbound-env/bin/python refbound-1.1.0-py3-none-any.whl
-export PATH=&quot;$PWD/.refbound-env/bin:$PATH&quot;
-refbound demo</code></pre>
+    </section>
+    <section class="journey">
+      <p class="eyebrow">02 &nbsp; / &nbsp; First investigation</p>
+      <h2>From a package pin to the source</h2>
+      <div class="features">
+        <article><h3>Choose a version</h3><pre><code>refbound add httpx@0.28.1</code></pre><p>Fetch one public Git snapshot. Keep a local index for offline use.</p><a href="libraries/">Explore 33 versions</a></article>
+        <article><h3>Read the evidence</h3><pre><code>refbound search "connection pooling"</code></pre><p>See file paths and lines. Add <code>--open 1</code> to replay the first quote with context.</p><a href="demo/#search">Search in your browser</a></article>
+        <article><h3>Check your code</h3><pre><code>refbound audit httpx@0.28.1</code></pre><p>Index the current pin too. Check supported Python call shapes without running the project.</p><a href="demo/#upgrade">Inspect the proxies change</a></article>
+      </div>
+    </section>
+    <section class="details-grid">
+      <article><p class="eyebrow">03 &nbsp; / &nbsp; Local retrieval</p>
+      <h2>Words, symbols and meaning</h2><p>Start with SQLite FTS5. Optionally combine exact identifiers and BGE vectors with rank fusion. Use MiniLM when the first result matters more than speed.</p>
+      <a href="docs/#ranking">Benchmarks and trade-offs</a></article>
+      <article><p class="eyebrow">04 &nbsp; / &nbsp; Your editor</p>
+      <h2>Read-only MCP tools</h2><p>Preview a connection, list local versions, search a pin and verify a citation. Refbound never edits your project. Your client controls where excerpts go next.</p>
+      <a href="docs/#mcp">Connect a coding assistant</a></article>
+    </section>
+    <section class="panel product-note">
+      <h2>What a verified quote means</h2><p>Refbound checks the source bytes, version and commit. You decide whether the passage answers your question. Static checks cannot establish runtime compatibility. Generated answers remain experimental.</p>
+      <a href="httpx-license.txt">HTTPX attribution</a> &nbsp; · &nbsp; <a href="docs/">Developer guide</a> &nbsp; · &nbsp; <a href="https://github.com/orivstelq/Refbound/blob/main/LICENSE">License</a>
     </section>
   </main>
+  <script src="home.js" defer></script>
   <footer class="page footer">
-    <p>Engineering release 1.1.0 · Answer generation remains experimental. <a href="https://github.com/orivstelq/Refbound/blob/main/docs/v1.1-qualification-results.md">Qualification history</a></p>
-    <nav aria-label="Project documentation"><a href="https://github.com/orivstelq/Refbound/blob/main/docs/engineering-publication.md">Release policy</a><a href="https://github.com/orivstelq/Refbound/releases">Releases</a><a href="https://github.com/orivstelq/Refbound/blob/main/LICENSE">Apache-2.0</a></nav>
+    <p>Engineering release 1.2.0 · Answer generation remains experimental. <a href="https://github.com/orivstelq/Refbound/blob/main/docs/v1.1-qualification-results.md">Qualification history</a></p>
+    <nav aria-label="Project documentation"><a href="https://github.com/orivstelq/Refbound/blob/main/docs/product-contract.md">Release policy</a><a href="https://github.com/orivstelq/Refbound/releases">Releases</a><a href="https://github.com/orivstelq/Refbound/blob/main/LICENSE">Apache-2.0</a></nav>
   </footer>
 </body>
 </html>
