@@ -6,14 +6,14 @@ import os
 import platform
 import resource
 import statistics
-import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from math import isfinite
 from pathlib import Path
 from time import perf_counter
 
 from refbound.model_artifacts import (
     EMBEDDING,
+    MINILM,
     RERANKER,
     Model,
     provision,
@@ -27,6 +27,7 @@ SAMPLES = 20
 MODELS = {
     "embedding": EMBEDDING,
     "reranker": RERANKER,
+    "minilm-v1": MINILM,
 }
 
 
@@ -40,67 +41,44 @@ def measure(kind: str, model: Model, directory: Path) -> dict[str, object]:
     os.environ["HF_HUB_OFFLINE"] = "1"
 
     start = perf_counter()
+    from refbound.embeddings import configure_offline_runtime
+
+    configure_offline_runtime()
     import onnxruntime
-    from fastembed import TextEmbedding
-    from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+    from refbound.onnx_text import TextGraph
 
     provider = "CPUExecutionProvider"
-    if provider not in onnxruntime.get_available_providers():
-        raise RuntimeError(f"ONNX Runtime provider unavailable: {provider}")
-    documents = ("The configure function accepts a timeout.", "The fixture paints a rectangle.")
+    documents = ["The configure function accepts a timeout.", "The fixture paints a rectangle."]
+    graph = TextGraph(directory, model, 1)
 
-    with tempfile.TemporaryDirectory() as cache:
+    def infer() -> Sequence[object]:
         if kind == "embedding":
-            embedder = TextEmbedding(
-                model.name,
-                cache_dir=cache,
-                threads=1,
-                providers=[provider],
-                specific_model_path=str(directory),
-                local_files_only=True,
-            )
+            return [vector.tolist() for vector in graph.embed(documents, batch_size=2)]
+        return list(graph.rerank("How do I set a timeout?", documents, batch_size=2))
 
-            def embed() -> list[list[float]]:
-                return [vector.tolist() for vector in embedder.embed(documents, batch_size=2)]
+    loaded = perf_counter()
+    if kind == "embedding":
+        embeddings = [v.tolist() for v in graph.embed(documents, batch_size=2)]
+        if len(embeddings) != len(documents) or any(
+            len(vector) != 384 or not all(map(isfinite, vector)) for vector in embeddings
+        ):
+            raise ValueError("Expected two finite 384-dimensional embeddings")
+        output: dict[str, object] = {"shape": [2, 384], "finite": True}
+    else:
+        scores = list(graph.rerank("How do I set a timeout?", documents, batch_size=2))
+        if len(scores) != len(documents) or not all(map(isfinite, scores)):
+            raise ValueError("Expected two finite reranker scores")
+        if scores[0] <= scores[1]:
+            raise ValueError("Expected the timeout document to rank first")
+        output = {"scores": scores, "finite": True}
 
-            infer: Callable[[], Sequence[object]] = embed
-        else:
-            reranker = TextCrossEncoder(
-                model.name,
-                cache_dir=cache,
-                threads=1,
-                providers=[provider],
-                specific_model_path=str(directory),
-                local_files_only=True,
-            )
-
-            def rerank() -> list[float]:
-                return list(reranker.rerank("How do I set a timeout?", documents, batch_size=2))
-
-            infer = rerank
-
-        loaded = perf_counter()
-        if kind == "embedding":
-            embeddings = embed()
-            if len(embeddings) != len(documents) or any(
-                len(vector) != 384 or not all(map(isfinite, vector)) for vector in embeddings
-            ):
-                raise ValueError("Expected two finite 384-dimensional embeddings")
-            output: dict[str, object] = {"shape": [2, 384], "finite": True}
-        else:
-            scores = rerank()
-            if len(scores) != len(documents) or not all(map(isfinite, scores)):
-                raise ValueError("Expected two finite reranker scores")
-            if scores[0] <= scores[1]:
-                raise ValueError("Expected the timeout document to rank first")
-            output = {"scores": scores, "finite": True}
-
-        first = perf_counter()
-        latencies = []
-        for _ in range(SAMPLES):
-            warm_start = perf_counter()
-            infer()
-            latencies.append((perf_counter() - warm_start) * 1000)
+    first = perf_counter()
+    latencies = []
+    for _ in range(SAMPLES):
+        warm_start = perf_counter()
+        infer()
+        latencies.append((perf_counter() - warm_start) * 1000)
 
     peak_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     rss_scale = {"Darwin": 1, "Linux": 1024}.get(platform.system())

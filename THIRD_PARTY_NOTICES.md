@@ -6,7 +6,8 @@ Refbound's original code, synthetic fixtures and SVG artwork are distributed und
 
 | Dependency | Locked version | Declared license or included notices |
 | --- | --- | --- |
-| FastEmbed | 0.9.1 | Apache-2.0 with LICENSE and NOTICE |
+| NumPy | 2.5.5 | BSD-3-Clause and bundled notices |
+| Hugging Face Tokenizers | 0.23.3 | Apache-2.0 |
 | Griffe | 2.4.1 | ISC |
 | markdown-it-py | 4.3.0 | MIT, including a separate markdown-it notice |
 | Python MCP SDK | 2.3.0 | MIT, as is the separately installed MCP Types 2.3.0 |
@@ -14,7 +15,7 @@ Refbound's original code, synthetic fixtures and SVG artwork are distributed und
 | packaging | 26.4 | Apache-2.0 OR BSD-2-Clause |
 | sqlite-vec | 0.1.9 | Wheel metadata lists MIT and Apache-2.0. Preserve upstream terms and notices for the separately installed native extension. |
 
-Relevant separately installed transitive components include Hugging Face Tokenizers 0.23.3 (Apache-2.0), Loguru 0.7.3 (MIT), NumPy 2.5.5 (BSD-3-Clause and additional bundled notices), and AnyIO 4.16.0, jsonschema 4.26.0, and Pydantic 2.14.4 (MIT). The locked Tokenizers and Loguru wheels declare their licenses through PyPI metadata classifiers. Use the component's distribution and upstream notices for any proposed vendoring. [Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE), [Loguru](https://github.com/Delgan/loguru/blob/0.7.3/LICENSE), [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt), [sqlite-vec](https://github.com/asg017/sqlite-vec)
+Transitive dependencies include AnyIO, jsonschema and Pydantic (MIT). Consult the locked wheels for complete bundled notices. Models and native dependencies are installed separately. See [Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE), [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt) and [sqlite-vec](https://github.com/asg017/sqlite-vec).
 
 ## Models and tokenizer artifacts
 

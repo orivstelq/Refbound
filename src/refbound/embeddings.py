@@ -10,22 +10,22 @@ from dataclasses import dataclass
 from hashlib import sha256
 from importlib.metadata import version
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from refbound.inputs import InputError, Limits, RefboundError
 from refbound.markdown import retrieval_text
-from refbound.model_artifacts import EMBEDDING, verify_model
+from refbound.model_artifacts import EMBEDDING
 from refbound.vectors import Representation, validate_embedding
 
 if TYPE_CHECKING:
-    from fastembed import TextEmbedding
     from tokenizers import Tokenizer
 
-_PROVIDER = "CPUExecutionProvider"
+    from refbound.onnx_text import TextGraph
+
 _CONTEXT = 512
-_RUNTIME = {"fastembed": "0.9.1", "onnxruntime": "1.32.0", "tokenizers": "0.23.3"}
+_RUNTIME = {"numpy": "2.5.5", "onnxruntime": "1.32.0", "tokenizers": "0.23.3"}
 _CONFIG = {artifact.path: artifact.sha256 for artifact in EMBEDDING.files}
+# Serialization contract from 1.2.1. The runtime below reproduces these bytes.
 REPRESENTATION = Representation(
     kind="model",
     model=EMBEDDING.name,
@@ -97,50 +97,22 @@ def configure_offline_runtime() -> None:
 class Embedder:
     def __init__(self, settings: ModelSettings) -> None:
         self.settings = settings
-        self._model: TextEmbedding | None = None
+        self._model: TextGraph | None = None
         self._tokenizer: Tokenizer | None = None
-        self._cache: TemporaryDirectory[str] | None = None
 
     def close(self) -> None:
         self._model = None
         self._tokenizer = None
-        if self._cache is not None:
-            self._cache.cleanup()
-            self._cache = None
 
-    def _load(self) -> tuple[TextEmbedding, Tokenizer]:
-        directory = self.settings.directory
-        verify_model(EMBEDDING, directory)
+    def _load(self) -> tuple[TextGraph, Tokenizer]:
         configure_offline_runtime()
+        from refbound.onnx_text import TextGraph
 
-        import onnxruntime
-        from fastembed import TextEmbedding
-        from fastembed.common.preprocessor_utils import load_tokenizer
-
-        if _PROVIDER not in onnxruntime.get_available_providers():
-            raise RefboundError(f"ONNX Runtime provider unavailable: {_PROVIDER}")
-        self._cache = TemporaryDirectory(prefix="refbound-inference-")
         try:
-            tokenizer, _ = load_tokenizer(directory)
-            truncation = tokenizer.truncation or {}
-            if truncation.get("max_length") != _CONTEXT or truncation.get("direction") != "right":
-                raise RefboundError("pinned model tokenizer has incompatible truncation settings")
-            tokenizer.no_truncation()
-            tokenizer.no_padding()
-            model = TextEmbedding(
-                EMBEDDING.name,
-                cache_dir=self._cache.name,
-                threads=self.settings.threads,
-                providers=[_PROVIDER],
-                specific_model_path=str(directory),
-                local_files_only=True,
-            )
-            if model.embedding_size != REPRESENTATION.dimensions:
-                raise RefboundError("pinned model reports incompatible embedding dimensions")
+            graph = TextGraph(self.settings.directory, EMBEDDING, self.settings.threads)
         except Exception as error:
-            self.close()
             raise RefboundError(f"could not load the verified embedding model: {error}") from error
-        return model, tokenizer
+        return graph, graph.raw
 
     def embed(self, documents: Sequence[bytes], *, query: bool = False) -> list[Embedded]:
         if not 1 <= len(documents) <= self.settings.batch_size or any(
