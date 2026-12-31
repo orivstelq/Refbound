@@ -1,0 +1,20 @@
+.study { max-width: 1000px; overflow-wrap: anywhere; }
+.study h1 { max-width: 21ch; text-wrap: balance; }
+.study .lead { max-width: 68ch; }
+.study .panel > p:not(.eyebrow) { max-width: 82ch; }
+.study h3 { margin-block: 1.8rem .65rem; }
+.study td, .study th { text-align: right; }
+.study tr > :first-child { text-align: left; }
+.study .flow { list-style: none; counter-reset: stage; display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); padding: 0; margin-block: 1.6rem; gap: 1rem; font-size: .9rem; line-height: 1.45; }
+.flow li { border-top: 2px solid var(--accent); padding-top: .65rem; position: relative; counter-increment: stage; }
+.flow li::before { color: var(--accent); font: 600 .8rem var(--mono); content: "0" counter(stage); }
+.flow li:not(:last-child)::after { content: "→"; position: absolute; top: .5rem; right: .15rem; color: var(--accent); }
+.flow strong { display: block; margin-block: .45rem; }
+.study .table-wrap table { font-size: .94rem; }
+@media (max-width: 960px) {
+  .study .flow { grid-template-columns: 1fr; gap: .8rem; }
+  .flow li { border-top: 0; border-left: 2px solid var(--accent); padding: .3rem 1.3rem .3rem 2.6rem; }
+  .flow li::before { position: absolute; inset: .57rem auto auto .65rem; }
+  .flow strong { margin: 0; }
+  .flow li:not(:last-child)::after { content: "↓"; }
+}

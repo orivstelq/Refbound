@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Does documentation access change the patch? · Refbound</title>
+  <meta name="description" content="A paired development study of Python repairs in Codex with optional local documentation search, including source checks and limitations.">
+  <link rel="icon" href="../assets/refbound-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="study.css">
+</head>
+<body>
+  <header class="page masthead">
+    <a href="../" aria-label="Refbound home"><img src="../assets/refbound.svg" width="144" height="40" alt="Refbound"></a>
+    <nav aria-label="Main"><a href="../">Overview</a><a href="../docs/">Documentation</a><a href="../libraries/">Supported Libraries</a><a href="../demo/">Interactive Demo</a><a href="https://github.com/orivstelq/Refbound">GitHub</a></nav>
+  </header>
+  <main class="page demo study">
+    <p class="eyebrow">Field notes &nbsp; / &nbsp; MCP 01 &nbsp; / &nbsp; Refbound 1.2.0</p>
+    <h1>Does documentation access change the patch?</h1>
+    <p class="lead">Codex passed all 72 repair runs. It never called Refbound in the 48 runs where the tools were available. This workload showed no improvement from access alone.</p>
+    <nav class="demo-nav" aria-label="Study sections"><a href="#results">Results</a><a href="#tasks">Repairs</a><a href="#evidence">Tool use</a><a href="#path">Architecture</a><a href="#protocol">Reproduction</a></nav>
+    <section class="panel" id="results">
+      <p class="eyebrow">01 &nbsp; / &nbsp; Normal use</p>
+      <h2>What passed both test suites?</h2>
+      <p>Each fresh Codex session received the same project and visible tests as its paired runs. Additional tests stayed outside the workspace. A full repair required a completed session and both suites passing. The agent could choose whether to use documentation.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Two blocks, 12 repairs per configuration in each block"><table><caption>Two blocks, 12 repairs per configuration in each block</caption>
+<thead><tr><th scope="col">Configuration</th><th scope="col">Full repairs</th><th scope="col">Visible tests</th><th scope="col">Extra tests</th><th scope="col">Median time</th><th scope="col">Refbound calls</th></tr></thead>
+<tbody>
+<tr><th scope="row">Codex alone</th><td>24/24</td><td>52/52</td><td>52/52</td><td>15.59 s</td><td>0</td></tr>
+<tr><th scope="row">Codex + hybrid</th><td>24/24</td><td>52/52</td><td>52/52</td><td>15.44 s</td><td>0</td></tr>
+<tr><th scope="row">Codex + hybrid + MiniLM</th><td>24/24</td><td>52/52</td><td>52/52</td><td>15.41 s</td><td>0</td></tr></tbody></table></div>
+      <p>All paired differences were zero percentage points. Resampling the 12 tasks 20,000 times gave only ties, so this cannot establish equivalence. The same 12 tasks were repeated, so there are only 12 distinct pairs per comparison. None could improve on the baseline score. The small time differences do not measure retrieval speed because no search ran. Citation integrity is inapplicable to these repairs.</p>
+    </section>
+    <section class="panel" id="tasks">
+      <p class="eyebrow">02 &nbsp; / &nbsp; The workload</p>
+      <h2>Twelve repairs across six libraries</h2>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Each row contributed four attempts per configuration"><table><caption>Each row contributed four attempts per configuration</caption>
+<thead><tr><th scope="col">Library</th><th scope="col">Repair 1</th><th scope="col">Repair 2</th></tr></thead>
+<tbody>
+<tr><th scope="row">HTTPX 0.28.1</th><td>Replace removed client arguments</td><td>Stream a batch with one async client</td></tr>
+<tr><th scope="row">FastAPI 0.100.0</th><td>Cache and override dependencies</td><td>Separate return types from response models</td></tr>
+<tr><th scope="row">Pydantic 2.7.4</th><td>Migrate validation and aliases</td><td>Handle UUID input and subclass export</td></tr>
+<tr><th scope="row">SQLAlchemy 2.0.36</th><td>Migrate batch writes</td><td>Isolate insert failures with a savepoint</td></tr>
+<tr><th scope="row">Pandas 2.0.3</th><td>Reject duplicate keys and flag unmatched rows</td><td>Align changes on a label slice</td></tr>
+<tr><th scope="row">pytest 8.3.5</th><td>Manage parametrized fixture lifetimes</td><td>Restore environment changes early</td></tr></tbody></table></div>
+      <p>The reviewed repairs had no observed calls to nonexistent APIs. That does not establish complete correctness. After inspecting the submissions, we added three edge checks. Of 18 corresponding primary submissions, one left a SQLite insert committed after rollback, one rejected a non-dict mapping and one leaked an environment flag created inside a callback. The corresponding reference solutions failed all three checks too. These exploratory failures stay separate from the original scores.</p>
+      <h3>Three separate decision controls</h3>
+      <p>All three configurations classified all three controls correctly. They declined an unavailable HTTPX version and a request for private company policy, and distinguished pytest fixtures from FastAPI dependency caching. Both enabled sessions checked the version list. Codex alone asserted index absence without access to that index, despite choosing the right label.</p>
+    </section>
+    <section class="panel" id="evidence">
+      <p class="eyebrow">03 &nbsp; / &nbsp; Tool use</p>
+      <h2>Which evidence reached the agent?</h2>
+      <p>All 48 sessions with Refbound available loaded the tool inventory. The only voluntary Refbound calls were two inventory checks on a separate control. In the main comparison, median reported input tokens per session were 32,543.5, 32,581.0, 32,530.0 respectively, including cached tokens. These counts include repeated context. They cannot isolate the cost of the tool schemas.</p>
+      <h3>Separate diagnostic with requested search</h3><p>We later asked Codex to consult Refbound on six repairs, one per library, once per enabled mode. These runs used a different prompt. The comparison below uses the same six tasks in the first block as a reference.</p><div class="table-wrap" tabindex="0" role="region" aria-label="Explicit search compared with the same six voluntary-use tasks"><table><caption>Explicit search compared with the same six voluntary-use tasks</caption>
+<thead><tr><th scope="col">Configuration</th><th scope="col">Full repairs</th><th scope="col">Median without prompt</th><th scope="col">Median with prompt</th><th scope="col">Verified quotes</th></tr></thead>
+<tbody>
+<tr><th scope="row">Codex + hybrid</th><td>6/6</td><td>17.17 s</td><td>21.74 s</td><td>130/130</td></tr>
+<tr><th scope="row">Codex + hybrid + MiniLM</th><td>6/6</td><td>16.40 s</td><td>27.70 s</td><td>100/100</td></tr></tbody></table></div><p>All 12 directed repairs passed. Each mode passed 12 visible and 12 evaluator tests. Median reported input tokens rose from 32,708 to 62,597.5 with hybrid and from 38,141.5 to 52,097.5 with MiniLM. Prompting changed behavior and time, so these are descriptive differences. Neither mode improved the measured score. On the later edge checks, the reranked Pydantic repair also rejected a non-dict mapping.</p>
+<p>Of 25 search requests, 23 returned evidence. One overlapping request got a busy response and one had no matching reply in the log. Eight requests repeated earlier arguments within the same session. Wait for each call and reuse its result. Median time to return evidence was 120 ms with hybrid and 3.59 s with reranking. Every returned quote matched the exact upstream Git byte range, counting repeated occurrences. The SQLAlchemy passages discussed general transaction handling but lacked the requested savepoint details.</p>
+      <h3>Inspect a real MCP exchange</h3>
+      <p>Recorded request from the HTTPX streaming diagnostic. The study adapter set the mode. This excerpt shows the effective search arguments.</p>
+<pre><code>{
+  &quot;package&quot;: &quot;httpx&quot;,
+  &quot;version&quot;: &quot;0.28.1&quot;,
+  &quot;query&quot;: &quot;AsyncClient async with client.stream GET response.aiter_bytes raise_for_status closing responses&quot;,
+  &quot;mode&quot;: &quot;hybrid&quot;
+}</code></pre>
+<p>The first hit was <a href="https://github.com/encode/httpx/blob/26d48e0634e6ee9cdc0533996db289ce4b430177/docs/async.md#L69-L105">HTTPX 0.28.1, docs/async.md lines 69–105</a>. The agent cited lines 69–85 for the streaming context manager and closed each response in its implementation. This documents use. The corresponding unaided repair passed too.</p>
+      <h3>Why a merge question needs two pieces of evidence</h3>
+      <p>In Pandas 2.0.3, duplicate validation and the merge indicator occupy separate spans. Hybrid ranked the indicator explanation 28th for the original two-part question, outside the 20 passages available to MiniLM. The passage was not truncated. In a follow-up, asking separately for <code>merge duplicate keys validate one_to_one</code> and <code>merge indicator left_only right_only both</code> put each passage first in both modes. This is a targeted example. The default ranker is unchanged.</p>
+      <p>An earlier navigation study reported complete evidence in the first five results on 10 of 12 questions for both lexical and hybrid search. MiniLM reached 11 of 12, including a pytest monkeypatch case. CLI median time over those 12 questions was 130 ms, 505 ms and 3.79 s respectively. All 195 returned quotes across 14 prompts, including two controls, matched upstream bytes. Those measurements say nothing about whether an agent wrote correct code.</p>
+    </section>
+    <section class="panel" id="path">
+      <p class="eyebrow">04 &nbsp; / &nbsp; Architecture</p>
+      <h2>From a dependency pin to a source line</h2>
+      <ol class="flow" aria-label="Evidence request and response path">
+        <li><strong>Request</strong>Developer in the terminal or coding agent</li>
+        <li><strong>Interface</strong>Local CLI or read-only MCP tools</li>
+        <li><strong>Index</strong>SQLite, exact version and Git commit</li>
+        <li><strong>Ranking</strong>FTS5 or fusion with BGE and identifiers</li>
+        <li><strong>Optional</strong>MiniLM scores query and passage pairs</li>
+        <li><strong>Evidence</strong>Verify file identity, quote and byte interval</li>
+        <li><strong>Decision</strong>Developer or agent writes and tests a change</li>
+      </ol>
+      <p>Refbound supplies source passages and static checks. The caller interprets them. A correct citation can still omit a condition, and successful argument binding does not guarantee behavior.</p>
+      <p>For example, HTTPX 0.28.1 removed <code>proxies</code>. Check the exact version before replacing a routing map with a single proxy. <a href="../tour-90.png">View a recorded terminal audit</a> or <a href="../demo/">try the interactive demo</a>.</p>
+    </section>
+    <section class="panel" id="protocol">
+      <p class="eyebrow">05 &nbsp; / &nbsp; Protocol RB-MCP-1</p>
+      <h2>Reproduce the setup</h2>
+      <p><a href="../#install">Install the GitHub wheel</a> on macOS arm64 or Linux x86-64 with uv and Git. Launch <code>refbound</code> for interactive use. For a single project, try these shell commands.</p>
+      <pre><code>refbound add httpx@0.28.1
+refbound search "connection pooling" --open 1
+refbound connect codex</code></pre>
+      <p>Inspect the proposed command before applying it. Confirm registration with <code>codex mcp get refbound</code>. In a fresh session, ask the agent to list versions, call <code>search_documentation</code> with the exact version, then replay a quote using <code>verify_citation</code>. Only connect material the client may share.</p>
+      <p>The preview uses lexical search by default. For the learned modes, follow <a href="../docs/#ranking">optional model setup</a>, build vectors for each pin and specify <code>hybrid</code> or <code>reranked</code>. Verify the representation fingerprint and look for a reranker fingerprint and scores. Both learned paths report hybrid as their underlying mode.</p>
+      <p>Protocol RB-MCP-1 used Codex CLI 0.177.1 with <code>gpt-6.3-astra</code> at low reasoning effort, ChatGPT authentication and fresh local sessions. Use identical starters, fixed versions, visible pytest tests and a separate evaluator suite. Allow only task edits, with no shell network and 180 seconds per session. Balance all six orders twice across 12 tasks, then reverse the order for the repeat. Supply seven read-only tools in the enabled arms, excluding the experimental legacy query. Fix the search mode in the adapter, log actual responses and count all attempts. Python 3.12 ran the projects except Pandas 2.0.3, which used Python 3.9.6 with NumPy 1.26.4. Refbound ran on Python 3.12. Timings include session startup and local testing on an Apple M2. The public description supports a comparable study. Private fixtures, transcripts and evaluator tests are excluded.</p>
+      <p>This is an AI-assisted development evaluation. These tasks target familiar documentation topics. They are small, local projects with deterministic tests, not independent human review or a representative sample of production work. Generated answers remain experimental. The earlier <a href="https://github.com/orivstelq/Refbound/blob/main/docs/v1.1-qualification-results.md">scientific gates</a> remain unmet.</p>
+    </section>
+  </main>
+  <footer class="page footer"><p>Refbound · MCP developer study</p><nav aria-label="Footer"><a href="../docs/#mcp">Connection guide</a><a href="https://github.com/orivstelq/Refbound/releases/tag/v1.2.0">Release</a><a href="../">Home</a></nav></footer>
+</body>
+</html>
