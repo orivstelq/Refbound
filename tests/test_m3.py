@@ -3,6 +3,7 @@
 import json
 import math
 import struct
+import weakref
 from collections.abc import Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -472,10 +473,14 @@ def test_bounded_reranker_cardinality_and_cleanup(
 ) -> None:
     directory = tmp_path / "cache"
 
+    class Graph(SimpleNamespace):
+        pass
+
     def load(runtime: object) -> tuple[object, object]:
-        cache = TemporaryDirectory(dir=directory)
-        setattr(runtime, "_cache", cache)
-        model = SimpleNamespace(rerank=lambda question, passages, batch_size: iter(output))
+        # Direct ONNX has no temporary cache. Tie a sentinel to the loaded
+        # graph to verify release even while the closed runtime is still live.
+        model = Graph(rerank=lambda question, passages, batch_size: iter(output))
+        weakref.finalize(model, TemporaryDirectory(dir=directory).cleanup)
         token = SimpleNamespace(ids=[1], sequence_ids=[0, 1])
         tokenizer = SimpleNamespace(
             encode=lambda text, **kw: token, encode_batch=lambda texts, **kw: [token] * len(texts)
@@ -488,6 +493,7 @@ def test_bounded_reranker_cardinality_and_cleanup(
         with reranking_runtime(tmp_path, RerankSettings()) as runtime:
             with pytest.raises(RefboundError, match="invalid score or score count"):
                 runtime.score("timeout", ["small passage"])
+        assert runtime._model is None and runtime._tokenizer is None
         assert list(directory.iterdir()) == []
     with reranking_runtime(tmp_path, RerankSettings()) as runtime:
         with pytest.raises(RefboundError, match="budget"):
