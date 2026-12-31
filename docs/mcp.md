@@ -29,3 +29,14 @@ Example tool arguments after adding HTTPX with the v1.1 CLI:
 ```
 
 The engineering check uses the locked official Python SDK client against an installed executable. The branded client configurations in the README are setup examples; see the [candidate verification record](v1.1-status.md) for which clients were actually exercised.
+
+### Overlapping calls
+
+Send distinct queries and reuse answers already in context. Each lane admits one
+worker and up to two waiting `search_documentation` calls. A waiting search has
+the same total deadline as an immediate search, 30 seconds for inference or 10
+seconds for a lexical read. The wait counts toward that limit. Other tools
+retain immediate backpressure. On `SERVER_BUSY`, finish outstanding work before
+retrying only the missing operation. The server does not coalesce requests or
+retry for you. Cancellation removes a waiter. An active native batch retains its
+slot until it returns. These limits and paths are fixed by the server.
