@@ -12,7 +12,11 @@ from refbound.mcp_server import _validate
 from refbound.project import preview
 from refbound.project_pins import project_pins, resolve_project_pin
 
-_LOCK = "version=1\n"
+_LOCK = (
+    'version=1\nrequires-python=">=3.12"\n'
+    '[[package]]\nname="demo"\nversion="1.0"\nsource={virtual="."}\n'
+    'dependencies=[{name="httpx"}]\n'
+)
 _ENTRY = '[[package]]\nname="httpx"\nversion="{}"\nsource={{registry="https://pypi.org/simple"}}\n'
 
 
@@ -111,3 +115,23 @@ def test_readonly_resource(tmp_path: Path) -> None:
             assert r.is_error and "PIN_MISSING" in json.dumps(r.structured_content)
 
     asyncio.run(run())
+
+
+def test_graph_rejects_detached_nodes_and_conditional_edges(tmp_path: Path) -> None:
+    lock = tmp_path / "uv.lock"
+    row = _ENTRY.format("0.28.1")
+    lock.write_text(_LOCK.replace('dependencies=[{name="httpx"}]', "dependencies=[]") + row)
+    assert project_pins(tmp_path)["dependencies"]["httpx"]["status"] == "LOCKFILE_TARGET_MISSING"
+    lock.write_text(
+        _LOCK.replace('name="httpx"', 'name="httpx", marker="sys_platform == \'darwin\'"') + row
+    )
+    assert project_pins(tmp_path)["dependencies"]["httpx"]["status"] == "PIN_CONDITIONAL"
+    lock.write_text("version=1\n" + row)
+    assert project_pins(tmp_path)["status"] == "INVALID_PROJECT_METADATA"
+
+
+def test_source_override(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\ndependencies=["httpx==0.28.1"]\n[tool.uv.sources]\nhttpx={path="../fork"}'
+    )
+    assert project_pins(tmp_path)["dependencies"]["httpx"]["status"] == "PIN_CONDITIONAL"

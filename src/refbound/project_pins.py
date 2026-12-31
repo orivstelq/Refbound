@@ -7,12 +7,14 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from packaging.markers import default_environment
 from packaging.specifiers import SpecifierSet
 
 from refbound.database import connection
 from refbound.inputs import InputError, RefboundError, exact_version
 from refbound.registry import CATALOGUE
 from refbound.repository import _read_at, declared_dependencies
+from refbound.resolution import LockError, _entries, _select
 from refbound.store import lookup_version
 
 _SUPPORTED = {lib.package: lib for lib in CATALOGUE}
@@ -36,7 +38,7 @@ def _metadata(root: Path) -> tuple[bytes, bytes | None]:
             except FileNotFoundError:
                 return None
 
-        return read("pyproject.toml", 262144) or b"", read("uv.lock", 4194304)
+        return read("pyproject.toml", 262144) or b"", read("uv.lock", 2097152)
     finally:
         os.close(fd)
 
@@ -50,7 +52,15 @@ def project_pins(root: Path) -> dict[str, Any]:
             raise InputError("incomplete declarations")
         rows = declared["declarations"]
         pins: dict[str, set[str]] = defaultdict(set)
-        uncertain = set()
+        # A source override can refer to a fork with an identical distribution version.
+        tool = tomllib.loads(manifest.decode()).get("tool", {})
+        if not isinstance(tool, dict) or not isinstance(tool.get("uv", {}), dict):
+            raise InputError("invalid tool configuration")
+        overrides = tool.get("uv", {}).get("sources", {})
+        if not isinstance(overrides, dict):
+            raise InputError("invalid source declarations")
+        uncertain = {exact_version(key, "0").package for key in overrides}
+        rejected: dict[str, str] = {}
         constraints: dict[str, list[SpecifierSet]] = defaultdict(list)
         for row in rows:
             key = row["package"]
@@ -63,31 +73,25 @@ def project_pins(root: Path) -> dict[str, Any]:
             pins[key].update(s.version for s in spec if s.operator == "==" and "*" not in s.version)
         if lock is not None:
             doc = tomllib.loads(lock.decode())
-            packages = doc.get("package")
-            if (
-                type(doc.get("version")) is not int
-                or doc.get("version") != 1
-                or not isinstance(packages, list)
-                or len(packages) > 4096
-            ):
-                raise InputError("unsupported lock")
-            for item in packages:
-                if not isinstance(item, dict) or not isinstance(item.get("name"), str):
-                    raise InputError("invalid lock entry")
-                key = exact_version(item["name"], "0").package
+            env = {k: str(v) for k, v in default_environment().items()}
+            entries = _entries(doc, env)
+            if sum(x.source in {("virtual", "."), ("editable", ".")} for x in entries) != 1:
+                raise InputError("expected a single-project lock")
+            for item in entries:
+                for edge in item.dependencies:
+                    if edge.marker is not None:
+                        uncertain.add(edge.package)
+                key = item.version.package
                 if key not in _SUPPORTED:
                     continue
-                if not isinstance(item.get("version"), str) or not isinstance(
-                    item.get("source"), dict
-                ):
-                    raise InputError("missing locked version")
-                if (
-                    item.get("resolution-markers")
-                    or item.get("marker")
-                    or item["source"] != {"registry": "https://pypi.org/simple"}
-                ):
+                if item.markers or item.source != ("registry", "https://pypi.org/simple"):
                     uncertain.add(key)
-                pins[key].add(item["version"])
+                pins[key].add(item.version.version)
+            for key in pins:
+                try:
+                    _select(entries, key, env)
+                except LockError as error:
+                    rejected[key] = error.code
         result: dict[str, Any] = {}
         for key, values in sorted(pins.items()):
             versions = {exact_version(key, v).version_key: v for v in sorted(values)}
@@ -95,6 +99,8 @@ def project_pins(root: Path) -> dict[str, Any]:
                 result[key] = {"status": "PIN_CONFLICT"}
             elif key in uncertain:
                 result[key] = {"status": "PIN_CONDITIONAL"}
+            elif key in rejected:
+                result[key] = {"status": rejected[key]}
             elif not versions:
                 result[key] = {"status": "PIN_MISSING"}
             else:
@@ -116,7 +122,14 @@ def project_pins(root: Path) -> dict[str, Any]:
                         "repository": lib.repository,
                     }
         return {"status": "OK", "dependencies": result}
-    except (OSError, ValueError, TypeError, RecursionError, RefboundError):
+    except LockError as error:
+        return {
+            "status": "INVALID_PROJECT_METADATA"
+            if error.code == "LOCKFILE_UNSUPPORTED"
+            else error.code,
+            "dependencies": {},
+        }
+    except (OSError, ValueError, TypeError, KeyError, RecursionError, RefboundError):
         return {"status": "INVALID_PROJECT_METADATA", "dependencies": {}}
 
 

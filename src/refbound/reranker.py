@@ -10,7 +10,6 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from itertools import islice
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import TYPE_CHECKING
 
@@ -95,14 +94,10 @@ class Reranker:
         self.settings = settings
         self._model: TextGraph | None = None
         self._tokenizer: Tokenizer | None = None
-        self._cache: TemporaryDirectory[str] | None = None
 
     def close(self) -> None:
         self._model = None
         self._tokenizer = None
-        if self._cache is not None:
-            self._cache.cleanup()
-            self._cache = None
 
     def _load(self) -> tuple[TextGraph, Tokenizer]:
         configure_offline_runtime()
