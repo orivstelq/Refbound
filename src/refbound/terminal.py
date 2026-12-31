@@ -133,6 +133,7 @@ def execute(args: list[str], session: Session, interactive: bool = False) -> int
         parser.add_argument("--workspace", action="store_true")
     if name == "connect":
         parser.add_argument("client", choices=CLIENTS)
+        parser.add_argument("--project-root", type=Path)
     if name == "search":
         parser.add_argument("query", nargs="+")
         parser.add_argument("--pin")
@@ -254,7 +255,7 @@ def execute(args: list[str], session: Session, interactive: bool = False) -> int
                     + (rel.smoke_query if interactive else f'refbound search "{rel.smoke_query}"')
                 )
     elif name == "connect":
-        data = preview(opts.client)
+        data = preview(opts.client, opts.project_root)
         if human:
             ui.title(
                 "Connection preview",
@@ -265,6 +266,11 @@ def execute(args: list[str], session: Session, interactive: bool = False) -> int
             cfg = data["preview"]
             print(ui.clean(cfg if isinstance(cfg, str) else json.dumps(cfg, indent=2)))
             ui.line("Search defaults to bm25. Your client may forward retrieved text.")
+            if opts.client == "codex":
+                if not opts.project_root:
+                    ui.line("To enable exact project pins, preview again with --project-root .")
+                ui.line("Optional AGENTS.md guidance")
+                ui.line(data["guidance"])
     elif name in ("setup", "settings", "doctor"):
         from refbound.model_artifacts import model_plan
 
