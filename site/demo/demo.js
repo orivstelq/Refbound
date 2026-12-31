@@ -62,11 +62,13 @@ function setupSearch(corpus) {
       return;
     }
     if (!indexes.has(snapshot)) indexes.set(snapshot, prepareSnapshot(snapshot));
+    const started = performance.now();
     const hits = rankSnapshot(indexes.get(snapshot), query.value);
     output.append(make("p", `${selected.package} ${pin} · ${hits.length} ranked ${hits.length === 1 ? "passage" : "passages"}`, "status"));
-    output.append(make("p", `Commit ${snapshot.commit}`, "mono identity"));
+    const elapsed = performance.now() - started;
+    output.append(make("p", `Browser ranking in ${elapsed.toFixed(2)} ms · Commit ${snapshot.commit}`, "mono identity"));
     if (!hits.length) output.append(make("p", "No matching passages in this snapshot."));
-    hits.forEach(({file, passage}, index) => {
+    hits.forEach(({file, passage, score}, index) => {
       const item = {
         quote: passage.quote,
         verification: "Verified against the local index at build time",
@@ -85,7 +87,7 @@ function setupSearch(corpus) {
         },
       };
       const heading = passage.heading || file.path;
-      output.append(citation(item, `#${index + 1} · ${heading}`, index === 0));
+      output.append(citation(item, `#${index + 1} · ${heading} · score ${score.toFixed(2)}`, index === 0));
     });
   }
 

@@ -145,6 +145,17 @@
           "smoke_query": "request timeout",
           "tag": "v2.32.3",
           "version": "2.32.3"
+        },
+        {
+          "commit": "d6ebc4a2f1f68b7e355fb7e4dd5ffc0845547f9f",
+          "license_path": "LICENSE",
+          "paths": [
+            "docs/user/",
+            "HISTORY.md"
+          ],
+          "smoke_query": "request timeout",
+          "tag": "v2.32.0",
+          "version": "2.32.0"
         }
       ],
       "repository": "psf/requests"
@@ -186,6 +197,18 @@
           "smoke_query": "routing",
           "tag": "3.0.3",
           "version": "3.0.3"
+        },
+        {
+          "commit": "735a4701d6d5e848241e7d7535db898efb62d400",
+          "license_path": "LICENSE.rst",
+          "paths": [
+            "docs/quickstart.rst",
+            "docs/config.rst",
+            "CHANGES.rst"
+          ],
+          "smoke_query": "routing",
+          "tag": "3.0.0",
+          "version": "3.0.0"
         }
       ],
       "repository": "pallets/flask"
@@ -299,6 +322,17 @@
           "smoke_query": "fixture scope",
           "tag": "8.3.5",
           "version": "8.3.5"
+        },
+        {
+          "commit": "53f8b4e634c5066c4f797a87b20060edbb086240",
+          "license_path": "LICENSE",
+          "paths": [
+            "doc/en/how-to/",
+            "doc/en/deprecations.rst"
+          ],
+          "smoke_query": "fixture scope",
+          "tag": "8.3.4",
+          "version": "8.3.4"
         }
       ],
       "repository": "pytest-dev/pytest"
